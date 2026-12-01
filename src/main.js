@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { Archive } from "libarchive.js";
+import NoSleep from "nosleep.js";
 import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 
@@ -12,6 +13,8 @@ let currentStage = null, currentAction = null, selectedIndex = 0;
 const audio = new Audio();
 audio.volume = MAX_AUDIO_VOLUME;
 let objectUrls = [], installPrompt = null, wakeLock = null;
+const noSleep = new NoSleep();
+let keepAwakeWanted = false;
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -81,10 +84,23 @@ async function refreshLibrary() {
 function flattenArchive(tree, prefix = "", output = []) {
   for (const [name, value] of Object.entries(tree || {})) {
     const path = prefix ? `${prefix}/${name}` : name;
-    if (value instanceof File || value instanceof Blob) output.push({ path: path.replace(/^\/+/, ""), blob: value });
+    const isBlob = value instanceof Blob || (
+      value && typeof value.text === "function" &&
+      typeof value.arrayBuffer === "function" && Number.isFinite(value.size)
+    );
+    if (isBlob) output.push({ path: path.replace(/^\/+/, ""), blob: value });
     else if (value && typeof value === "object") flattenArchive(value, path, output);
   }
   return output;
+}
+function withTimeout(promise, milliseconds, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), milliseconds);
+    })
+  ]).finally(() => clearTimeout(timer));
 }
 async function importPack(file) {
   if (!file) return;
@@ -94,9 +110,23 @@ async function importPack(file) {
     let files = [], zipData = null, storyText = "";
     const is7z = /\.7z$/i.test(file.name);
     if (is7z) {
-      const archive = await Archive.open(file);
-      const extracted = await archive.extractFiles();
+      status.textContent = "Ouverture de l'archive 7z…";
+      const archive = await withTimeout(
+        Archive.open(file),
+        90000,
+        "Le moteur 7z ne répond pas. Essaie de réexporter le pack en 7z sans mot de passe."
+      );
+      status.textContent = "Décompression du pack 7z…";
+      const extracted = await withTimeout(
+        archive.extractFiles(entry => {
+          const current = entry?.path || entry?.file?.name;
+          if (current) status.textContent = `Décompression : ${current}`;
+        }),
+        180000,
+        "La décompression dépasse 3 minutes. Le pack est peut-être endommagé ou trop volumineux."
+      );
       files = flattenArchive(extracted);
+      if (!files.length) throw new Error("Aucun fichier n'a pu être extrait de cette archive.");
       const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
       if (!storyEntry) throw new Error("Le fichier story.json est absent de cette archive.");
       storyText = await storyEntry.blob.text();
@@ -128,14 +158,36 @@ async function requestImmersiveMode() {
   } catch (_) { /* Le mode plein écran dépend du navigateur et du mode d'installation PWA. */ }
   try { await screen.orientation?.lock?.("landscape"); } catch (_) { /* Orientation verrouillée par le manifeste sur les PWA compatibles. */ }
 }
+function enableKeepAwake() {
+  keepAwakeWanted = true;
+  try {
+    const result = noSleep.enable();
+    if (result?.catch) result.catch(() => {});
+  } catch (_) {}
+  acquireWakeLock();
+}
 async function acquireWakeLock() {
-  if (!("wakeLock" in navigator) || document.visibilityState !== "visible" || audio.paused) return;
-  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (_) { wakeLock = null; }
+  if (!keepAwakeWanted || !("wakeLock" in navigator) ||
+      document.visibilityState !== "visible" || wakeLock) return;
+  try {
+    const lock = await navigator.wakeLock.request("screen");
+    wakeLock = lock;
+    lock.addEventListener("release", () => {
+      if (wakeLock === lock) wakeLock = null;
+      if (keepAwakeWanted && document.visibilityState === "visible") {
+        setTimeout(acquireWakeLock, 300);
+      }
+    }, { once: true });
+  } catch (_) { wakeLock = null; }
 }
 async function releaseWakeLock() {
-  if (wakeLock) { try { await wakeLock.release(); } catch (_) {} wakeLock = null; }
+  const lock = wakeLock;
+  wakeLock = null;
+  if (lock) { try { await lock.release(); } catch (_) {} }
 }
 async function closePack() {
+  keepAwakeWanted = false;
+  try { noSleep.disable(); } catch (_) {}
   audio.pause(); await releaseWakeLock();
   audio.removeAttribute("src"); audio.load();
   objectUrls.forEach(URL.revokeObjectURL); objectUrls = [];
@@ -145,10 +197,15 @@ async function closePack() {
   try { screen.orientation?.unlock?.(); } catch (_) {}
 }
 async function loadPack(id) {
-  const record = (await listPacks()).find(p => p.id === id);
-  if (!record) return;
+  const player = document.querySelector("#player");
+  document.querySelector("#library").hidden = true;
+  player.hidden = false;
+  // Ces appels doivent partir directement du clic utilisateur sur Android.
+  const immersivePromise = requestImmersiveMode();
+  enableKeepAwake();
   try {
-    await closePack();
+    const record = (await listPacks()).find(p => p.id === id);
+    if (!record) throw new Error("Ce pack n'existe plus dans la bibliothèque.");
     let zip = null, files = new Map();
     if (record.archiveType === "7z" && Array.isArray(record.files)) {
       files = new Map(record.files.map(entry => [entry.path, entry.blob]));
@@ -161,14 +218,13 @@ async function loadPack(id) {
     pack = { record, zip, files, story };
     stageMap = new Map(story.stageNodes.map(s => [s.uuid, s]));
     actionMap = new Map(story.actionNodes.map(a => [a.id, a]));
-    document.querySelector("#library").hidden = true;
-    document.querySelector("#player").hidden = false;
-    await requestImmersiveMode();
+    await immersivePromise;
     const cover = story.stageNodes.find(s => s.type === "cover");
     if (!cover) throw new Error("Écran de couverture introuvable.");
     await showStage(cover.uuid);
   } catch (error) {
     console.error(error);
+    await closePack();
     document.querySelector("#player").hidden = true;
     document.querySelector("#library").hidden = false;
     document.querySelector("#status").textContent = "Ouverture impossible : " + error.message;
@@ -247,17 +303,23 @@ function bind() {
   document.querySelector("#back").addEventListener("click", async () => { await closePack(); document.querySelector("#player").hidden = true; document.querySelector("#library").hidden = false; });
   document.querySelector("#left").addEventListener("click", () => moveSelection(-1));
   document.querySelector("#right").addEventListener("click", () => moveSelection(1));
-  document.querySelector("#ok").addEventListener("click", activate);
-  document.querySelector("#home").addEventListener("click", goHome);
-  document.querySelector("#play").addEventListener("click", () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); updatePlayButton(); });
+  document.querySelector("#ok").addEventListener("click", () => { enableKeepAwake(); activate(); });
+  document.querySelector("#home").addEventListener("click", () => { enableKeepAwake(); goHome(); });
+  document.querySelector("#play").addEventListener("click", () => {
+    if (audio.paused) { enableKeepAwake(); audio.play().catch(() => {}); }
+    else audio.pause();
+    updatePlayButton();
+  });
   audio.addEventListener("play", () => { updatePlayButton(); acquireWakeLock(); });
-  audio.addEventListener("pause", () => { updatePlayButton(); releaseWakeLock(); });
+  audio.addEventListener("pause", updatePlayButton);
   audio.addEventListener("ended", () => {
     if (currentStage?.type === "story" && currentStage.okTransition?.actionNode) {
       const t = currentStage.okTransition; enterAction(t.actionNode, t.optionIndex || 0);
     }
   });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !audio.paused) acquireWakeLock(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && keepAwakeWanted) acquireWakeLock();
+  });
   window.addEventListener("keydown", e => {
     if (document.querySelector("#player").hidden) return;
     if (e.key === "ArrowLeft") moveSelection(-1);
