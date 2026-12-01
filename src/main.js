@@ -1,14 +1,16 @@
 import JSZip from "jszip";
+import { Archive } from "libarchive.js/main.js";
 import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
+const MAX_AUDIO_VOLUME = 0.35; // Limitation logicielle, non équivalente à un niveau sonore certifié en dB.
 let db, pack = null, stageMap = new Map(), actionMap = new Map();
 let currentStage = null, currentAction = null, selectedIndex = 0;
 const audio = new Audio();
-let objectUrls = [];
-let installPrompt = null;
+audio.volume = MAX_AUDIO_VOLUME;
+let objectUrls = [], installPrompt = null, wakeLock = null;
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({
@@ -40,22 +42,32 @@ function listPacks() {
 }
 function renderShell() {
   app.innerHTML = `
-    <header><div class="brand"><b>✦</b><span><small>LECTEUR AUTONOME</small><strong>Mes histoires</strong></span></div><button id="install" hidden>Installer</button></header>
+    <header id="library-header"><div class="brand"><b>✦</b><span><small>LECTEUR AUTONOME</small><strong>Mes histoires</strong></span></div><button id="install" hidden>Installer</button></header>
     <main>
       <section id="library">
-        <div class="intro"><small>LA PETITE CONTEUSE DE SECOURS</small><h1>Les histoires<br><i>à portée de main.</i></h1><p>Importez un pack ZIP créé avec Atelier d'histoires. Il sera conservé sur cet appareil pour une écoute hors connexion.</p></div>
-        <label class="import">＋ Ajouter un pack ZIP<input id="file" type="file" accept=".zip,application/zip"></label>
+        <div class="intro"><small>LA PETITE CONTEUSE DE SECOURS</small><h1>Les histoires<br><i>à portée de main.</i></h1><p>Importez un pack ZIP ou 7z créé avec Atelier d'histoires. Il sera conservé sur cet appareil pour une écoute hors connexion.</p></div>
+        <label class="import">＋ Ajouter un pack ZIP ou 7z<input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>
         <p id="status">Aucun compte, aucun envoi de fichiers.</p>
         <h2 class="section">MA BIBLIOTHÈQUE</h2><div id="packs"></div>
       </section>
       <section id="player" hidden>
         <button id="back" class="back">‹ Bibliothèque</button>
-        <div class="device"><div class="screen"><small>MES HISTOIRES</small><div id="view"></div><footer>MOLETTE POUR NAVIGUER · OK POUR CHOISIR</footer></div></div>
-        <div class="controls"><div><button id="left" aria-label="Précédent">‹</button><button id="ok" class="ok">OK</button><button id="right" aria-label="Suivant">›</button></div><div class="transport"><button id="home">⌂ Accueil</button><button id="play">Ⅱ Pause</button></div></div>
+        <div class="lunii-player">
+          <div class="left-controls">
+            <div class="arrows"><button id="left" aria-label="Précédent">‹</button><button id="right" aria-label="Suivant">›</button></div>
+          </div>
+          <div class="device"><div class="screen"><div id="view"></div></div></div>
+          <div class="right-controls">
+            <button id="home" aria-label="Accueil"><span>⌂</span><small>Accueil</small></button>
+            <button id="play" aria-label="Pause"><span>Ⅱ</span><small>Pause</small></button>
+            <button id="ok" class="ok"><span>OK</span><small>Valider</small></button>
+          </div>
+        </div>
         <p id="playing"></p>
+        <p id="rotate-hint">Tournez votre appareil en mode paysage pour profiter du lecteur.</p>
       </section>
     </main>
-    <footer class="foot">LECTEUR D'HISTOIRES · VERSION 0.1 · MODE HORS LIGNE</footer>`;
+    <footer id="library-footer" class="foot">LECTEUR D'HISTOIRES · MODE HORS LIGNE</footer>`;
 }
 async function refreshLibrary() {
   const rows = await listPacks(), el = document.querySelector("#packs");
@@ -65,17 +77,42 @@ async function refreshLibrary() {
     if (confirm("Supprimer ce pack de l'appareil ?")) { await dbRequest("readwrite", s => s.delete(b.dataset.delete)); refreshLibrary(); }
   }));
 }
+function flattenArchive(tree, prefix = "", output = []) {
+  for (const [name, value] of Object.entries(tree || {})) {
+    const path = prefix ? `${prefix}/${name}` : name;
+    if (value instanceof File || value instanceof Blob) output.push({ path: path.replace(/^\/+/, ""), blob: value });
+    else if (value && typeof value === "object") flattenArchive(value, path, output);
+  }
+  return output;
+}
 async function importPack(file) {
   if (!file) return;
   const status = document.querySelector("#status");
   try {
-    status.textContent = "Vérification du pack…";
-    const zip = await JSZip.loadAsync(file), storyFile = zip.file("story.json");
-    if (!storyFile) throw new Error("Le fichier story.json est absent.");
-    const story = JSON.parse(await storyFile.async("text"));
+    status.textContent = "Vérification et décompression du pack…";
+    let files = [], zipData = null, storyText = "";
+    const is7z = /\.7z$/i.test(file.name);
+    if (is7z) {
+      const archive = await Archive.open(file);
+      const extracted = await archive.extractFiles();
+      files = flattenArchive(extracted);
+      const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
+      if (!storyEntry) throw new Error("Le fichier story.json est absent de cette archive.");
+      storyText = await storyEntry.blob.text();
+    } else {
+      const zip = await JSZip.loadAsync(file);
+      const storyFile = zip.file(/(^|\/)story\.json$/i)[0];
+      if (!storyFile) throw new Error("Le fichier story.json est absent.");
+      storyText = await storyFile.async("text");
+      zipData = await file.arrayBuffer();
+    }
+    const story = JSON.parse(storyText);
     if (!Array.isArray(story.stageNodes) || !Array.isArray(story.actionNodes)) throw new Error("Structure de pack non reconnue.");
-    const title = story.title || file.name.replace(/\.zip$/i, "");
-    const record = { id: `${Date.now()}-${title}`, title, importedAt: new Date().toISOString(), zip: await file.arrayBuffer() };
+    const title = story.title || file.name.replace(/\.(zip|7z)$/i, "");
+    const record = {
+      id: `${Date.now()}-${title}`, title, importedAt: new Date().toISOString(),
+      archiveType: is7z ? "7z" : "zip", zip: zipData, files: is7z ? files : null
+    };
     await dbRequest("readwrite", s => s.put(record));
     status.textContent = `« ${title} » ajouté à la bibliothèque de cet appareil.`;
     await refreshLibrary();
@@ -83,23 +120,49 @@ async function importPack(file) {
     console.error(error); status.textContent = "Import impossible : " + (error.message || "archive invalide");
   } finally { document.querySelector("#file").value = ""; }
 }
+async function requestImmersiveMode() {
+  const player = document.querySelector("#player");
+  try {
+    if (!document.fullscreenElement && player.requestFullscreen) await player.requestFullscreen();
+  } catch (_) { /* Le mode plein écran dépend du navigateur et du mode d'installation PWA. */ }
+  try { await screen.orientation?.lock?.("landscape"); } catch (_) { /* Orientation verrouillée par le manifeste sur les PWA compatibles. */ }
+}
+async function acquireWakeLock() {
+  if (!("wakeLock" in navigator) || document.visibilityState !== "visible" || audio.paused) return;
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (_) { wakeLock = null; }
+}
+async function releaseWakeLock() {
+  if (wakeLock) { try { await wakeLock.release(); } catch (_) {} wakeLock = null; }
+}
 async function closePack() {
-  audio.pause(); audio.removeAttribute("src"); audio.load();
+  audio.pause(); await releaseWakeLock();
+  audio.removeAttribute("src"); audio.load();
   objectUrls.forEach(URL.revokeObjectURL); objectUrls = [];
   pack = null; currentStage = null; currentAction = null;
+  document.querySelector("#player").classList.remove("story-mode");
+  if (document.fullscreenElement) { try { await document.exitFullscreen(); } catch (_) {} }
+  try { screen.orientation?.unlock?.(); } catch (_) {}
 }
 async function loadPack(id) {
   const record = (await listPacks()).find(p => p.id === id);
   if (!record) return;
   try {
     await closePack();
-    const zip = await JSZip.loadAsync(record.zip);
-    const story = JSON.parse(await zip.file("story.json").async("text"));
-    pack = { record, zip, story };
+    let zip = null, files = new Map();
+    if (record.archiveType === "7z" && Array.isArray(record.files)) {
+      files = new Map(record.files.map(entry => [entry.path, entry.blob]));
+    } else {
+      zip = await JSZip.loadAsync(record.zip);
+    }
+    const storyEntry = zip ? zip.file(/(^|\/)story\.json$/i)[0] : [...files.entries()].find(([path]) => path.split("/").pop().toLowerCase() === "story.json")?.[1];
+    if (!storyEntry) throw new Error("Le fichier story.json est introuvable.");
+    const story = JSON.parse(zip ? await storyEntry.async("text") : await storyEntry.text());
+    pack = { record, zip, files, story };
     stageMap = new Map(story.stageNodes.map(s => [s.uuid, s]));
     actionMap = new Map(story.actionNodes.map(a => [a.id, a]));
     document.querySelector("#library").hidden = true;
     document.querySelector("#player").hidden = false;
+    await requestImmersiveMode();
     const cover = story.stageNodes.find(s => s.type === "cover");
     if (!cover) throw new Error("Écran de couverture introuvable.");
     await showStage(cover.uuid);
@@ -112,9 +175,17 @@ async function loadPack(id) {
 }
 async function getAssetUrl(name) {
   if (!name) return null;
-  const file = pack.zip.file("assets/" + name);
-  if (!file) return null;
-  const url = URL.createObjectURL(await file.async("blob"));
+  let blob = null;
+  if (pack.zip) {
+    const file = pack.zip.file("assets/" + name) || pack.zip.file(new RegExp("(^|/)assets/" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i"))[0];
+    if (file) blob = await file.async("blob");
+  } else {
+    const target = "assets/" + name;
+    const entry = [...pack.files.entries()].find(([path]) => path.toLowerCase().endsWith(target.toLowerCase()));
+    if (entry) blob = entry[1];
+  }
+  if (!blob) return null;
+  const url = URL.createObjectURL(blob);
   objectUrls.push(url);
   return url;
 }
@@ -122,13 +193,15 @@ async function showStage(uuid) {
   const stage = stageMap.get(uuid);
   if (!stage) return;
   currentStage = stage;
+  const player = document.querySelector("#player");
+  player.classList.toggle("story-mode", stage.type === "story");
   const view = document.querySelector("#view");
-  view.innerHTML = `${stage.image ? '<div class="art" id="art"></div>' : ''}<small>${stage.type === "cover" ? "BIENVENUE" : stage.type === "story" ? "HISTOIRE" : stage.type === "menu.questionstage" ? "CHOISIS TON HISTOIRE" : "SÉLECTION"}</small><h2>${esc(stage.name)}</h2>${stage.type === "story" ? '<p>Bonne écoute !</p>' : ''}`;
+  view.innerHTML = `${stage.image ? '<div class="art" id="art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>'}<small>${stage.type === "cover" ? "BIENVENUE" : stage.type === "story" ? "HISTOIRE EN COURS" : stage.type === "menu.questionstage" ? "CHOISIS TON HISTOIRE" : "SÉLECTION"}</small><h2>${esc(stage.name)}</h2>`;
   if (stage.image) {
     const url = await getAssetUrl(stage.image);
     if (url && currentStage === stage) document.querySelector("#art").style.backgroundImage = `url("${url}")`;
   }
-  audio.pause(); audio.removeAttribute("src"); audio.load();
+  audio.pause(); audio.removeAttribute("src"); audio.load(); audio.volume = MAX_AUDIO_VOLUME;
   if (stage.audio) {
     const url = await getAssetUrl(stage.audio);
     if (url && currentStage === stage) {
@@ -147,7 +220,7 @@ function enterAction(id, optionIndex = 0) {
   showStage(action.options[selectedIndex]);
 }
 function moveSelection(delta) {
-  if (!currentAction?.options?.length) return;
+  if (!currentAction?.options?.length || currentStage?.type === "story") return;
   selectedIndex = (selectedIndex + delta + currentAction.options.length) % currentAction.options.length;
   showStage(currentAction.options[selectedIndex]);
 }
@@ -164,7 +237,9 @@ function goHome() {
 }
 function updatePlayButton() {
   const button = document.querySelector("#play");
-  if (button) button.innerHTML = audio.paused ? "▶ Lecture" : "Ⅱ Pause";
+  if (!button) return;
+  const paused = audio.paused;
+  button.innerHTML = paused ? "<span>▶</span><small>Lecture</small>" : "<span>Ⅱ</span><small>Pause</small>";
 }
 function bind() {
   document.querySelector("#file").addEventListener("change", e => importPack(e.target.files?.[0]));
@@ -174,13 +249,14 @@ function bind() {
   document.querySelector("#ok").addEventListener("click", activate);
   document.querySelector("#home").addEventListener("click", goHome);
   document.querySelector("#play").addEventListener("click", () => { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); updatePlayButton(); });
-  audio.addEventListener("play", updatePlayButton);
-  audio.addEventListener("pause", updatePlayButton);
+  audio.addEventListener("play", () => { updatePlayButton(); acquireWakeLock(); });
+  audio.addEventListener("pause", () => { updatePlayButton(); releaseWakeLock(); });
   audio.addEventListener("ended", () => {
     if (currentStage?.type === "story" && currentStage.okTransition?.actionNode) {
       const t = currentStage.okTransition; enterAction(t.actionNode, t.optionIndex || 0);
     }
   });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !audio.paused) acquireWakeLock(); });
   window.addEventListener("keydown", e => {
     if (document.querySelector("#player").hidden) return;
     if (e.key === "ArrowLeft") moveSelection(-1);
