@@ -1,5 +1,5 @@
 import JSZip from "jszip";
-import { Archive } from "libarchive.js/main.js";
+import { Archive } from "libarchive.js";
 import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 
