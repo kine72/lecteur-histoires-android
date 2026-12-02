@@ -73,16 +73,15 @@ export async function convertLuniiArchive(entries, readEntry, title, onProgress 
   if (!niEntry) throw new Error("Cette archive ne contient pas d'index Lunii (ni).");
 
   const root = niEntry.path.replace(/\\/g, "/").replace(/\/ni$/i, "");
-  const [niBytes, liCiphered, riCiphered, siCiphered] = await Promise.all([
-    readEntry(niEntry),
-    readEntry(findPath(entries, `${root}/li`)),
-    readEntry(findPath(entries, `${root}/ri`)),
-    readEntry(findPath(entries, `${root}/si`))
-  ]);
-
-  if (!findPath(entries, `${root}/li`) || !findPath(entries, `${root}/ri`) || !findPath(entries, `${root}/si`)) {
+  const liEntry = findPath(entries, `${root}/li`);
+  const riEntry = findPath(entries, `${root}/ri`);
+  const siEntry = findPath(entries, `${root}/si`);
+  if (!liEntry || !riEntry || !siEntry) {
     throw new Error("Le pack Lunii est incomplet : un index li, ri ou si manque.");
   }
+  const [niBytes, liCiphered, riCiphered, siCiphered] = await Promise.all([
+    readEntry(niEntry), readEntry(liEntry), readEntry(riEntry), readEntry(siEntry)
+  ]);
 
   const li = readInt32Array(decryptLuniiBlock(liCiphered), "li");
   const resources = readIndexStrings(decryptLuniiBlock(riCiphered), "ri");
@@ -174,20 +173,17 @@ export async function convertLuniiArchive(entries, readEntry, title, onProgress 
   }
 
   const assets = [];
-  const needed = [
-    ...new Set(nodes.flatMap(node => [
-      node.imageIndex >= 0 ? resources[node.imageIndex] : null,
-      node.audioIndex >= 0 ? audios[node.audioIndex] : null
-    ]).filter(Boolean))
-  ];
   const imageIds = new Set(nodes.map(node => node.imageIndex >= 0 ? resources[node.imageIndex] : null).filter(Boolean));
   const audioIds = new Set(nodes.map(node => node.audioIndex >= 0 ? audios[node.audioIndex] : null).filter(Boolean));
+  const needed = [
+    ...[...imageIds].map(id => ({ id, image: true })),
+    ...[...audioIds].map(id => ({ id, image: false }))
+  ];
 
   for (let i = 0; i < needed.length; i++) {
-    const id = needed[i];
-    const isImage = imageIds.has(id);
-    const folder = isImage ? "rf/000" : "sf/000";
-    const extension = isImage ? ".bmp" : ".mp3";
+    const { id, image } = needed[i];
+    const folder = image ? "rf/000" : "sf/000";
+    const extension = image ? ".bmp" : ".mp3";
     const entry = findPath(entries, `${root}/${folder}/${id}`);
     if (!entry) throw new Error(`Ressource Lunii introuvable : ${id}`);
     onProgress(i + 1, needed.length, entry.path);
@@ -195,7 +191,7 @@ export async function convertLuniiArchive(entries, readEntry, title, onProgress 
     const plain = decryptLuniiBlock(raw);
     assets.push({
       path: `assets/${id}${extension}`,
-      blob: new Blob([plain], { type: isImage ? "image/bmp" : "audio/mpeg" })
+      blob: new Blob([plain], { type: image ? "image/bmp" : "audio/mpeg" })
     });
   }
 
