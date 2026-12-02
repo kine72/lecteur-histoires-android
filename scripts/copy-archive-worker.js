@@ -1,7 +1,11 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
-const source = resolve("node_modules/libarchive.js/dist/worker-bundle.js");
-const destinationDir = resolve("public");
-mkdirSync(destinationDir, { recursive: true });
-copyFileSync(source, resolve(destinationDir, "worker-bundle.js"));
-console.log("Libarchive worker copied to public/worker-bundle.js");
+
+const source = resolve("node_modules/libarchive.js/dist");
+const destination = resolve("public/libarchive");
+
+mkdirSync(destination, { recursive: true });
+// Le worker 1.3.0 charge aussi ses fichiers WebAssembly depuis dist/wasm-gen.
+// Copier uniquement worker-bundle.js laisse le worker démarrer sans son moteur WASM.
+cpSync(source, destination, { recursive: true });
+console.log("Libarchive worker and WASM assets copied to public/libarchive/");
