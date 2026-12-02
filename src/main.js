@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import { Archive } from "libarchive.js";
 import NoSleep from "nosleep.js";
+import { convertLuniiArchive } from "./lunii.js";
 import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 
@@ -49,7 +50,7 @@ function renderShell() {
     <header id="library-header"><div class="brand"><b>✦</b><span><small>LECTEUR AUTONOME</small><strong>Mes histoires</strong></span></div><button id="install" hidden>Installer</button></header>
     <main>
       <section id="library">
-        <div class="intro"><small>LA PETITE CONTEUSE DE SECOURS</small><h1>Les histoires<br><i>à portée de main.</i></h1><p>Importez un pack ZIP ou 7z créé avec Atelier d'histoires. Il sera conservé sur cet appareil pour une écoute hors connexion.</p></div>
+        <div class="intro"><small>LA PETITE CONTEUSE DE SECOURS</small><h1>Les histoires<br><i>à portée de main.</i></h1><p>Importez un pack ZIP ou 7z créé avec Atelier d'histoires, ou une archive native Lunii. Les histoires restent sur cet appareil pour une écoute hors connexion.</p></div>
         <label class="import">＋ Ajouter un pack ZIP ou 7z<input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>
         <p id="status">Aucun compte, aucun envoi de fichiers.</p>
         <h2 class="section">MA BIBLIOTHÈQUE</h2><div id="packs"></div>
@@ -105,10 +106,12 @@ function withTimeout(promise, milliseconds, message) {
 async function importPack(file) {
   if (!file) return;
   const status = document.querySelector("#status");
+  const titleFromFile = file.name.replace(/\.(zip|7z)$/i, "");
   try {
     status.textContent = "Vérification et décompression du pack…";
-    let files = [], zipData = null, storyText = "";
+    let files = [], zipData = null, storyText = "", archiveType = "zip";
     const is7z = /\.7z$/i.test(file.name);
+
     if (is7z) {
       status.textContent = "Ouverture de l'archive 7z…";
       const archive = await withTimeout(
@@ -116,11 +119,8 @@ async function importPack(file) {
         90000,
         "Le moteur 7z ne répond pas. Vérifie que le pack n'est pas protégé par mot de passe."
       );
-      status.textContent = "Lecture du contenu du pack 7z…";
-      // Éviter extractFiles() sur l'archive entière : sur certains packs,
-      // son callback arrive au dernier élément mais sa promesse ne se termine pas.
-      // On liste puis on extrait chaque fichier séparément.
       try {
+        status.textContent = "Lecture du contenu du pack 7z…";
         const listedEntries = await withTimeout(
           archive.getFilesArray(),
           90000,
@@ -130,75 +130,108 @@ async function importPack(file) {
           const compressedFile = entry?.file;
           const filename = String(compressedFile?.name || "").trim();
           const fullPath = String(entry?.path || "") + filename;
-          const normalizedPath = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+/g, "/");
-          return { path: normalizedPath, filename, compressedFile };
-        }).filter(entry => entry.path && entry.filename && typeof entry.compressedFile?.extract === "function");
-        if (!entries.length) throw new Error("Aucun fichier exploitable trouvé dans le pack 7z.");
+          const path = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+/g, "/");
+          return { path, compressedFile };
+        }).filter(entry => entry.path && typeof entry.compressedFile?.extract === "function");
 
-        // Vérifier l'existence de story.json AVANT de décompresser tous les médias.
-        // Cela évite d'attendre plusieurs minutes pour finalement découvrir un mauvais format.
-        const storySource = entries.find(entry => entry.filename.toLowerCase() === "story.json");
-        if (!storySource) {
-          const names = entries.slice(0, 25).map(entry => entry.path).join(", ");
-          throw new Error(`Aucun story.json dans le contenu du 7z. Fichiers listés : ${names || "aucun"}`);
-        }
-
-        const extractedEntries = [];
-        const storyBlob = await withTimeout(
-          storySource.compressedFile.extract(),
-          90000,
-          "Le fichier story.json ne répond pas pendant son extraction."
-        );
-        extractedEntries.push({ path: storySource.path, blob: storyBlob });
-        status.textContent = `Fichier principal trouvé : ${storySource.path}. Décompression des médias…`;
-
-        for (let index = 0; index < entries.length; index++) {
-          const entry = entries[index];
-          if (entry === storySource) continue;
-          status.textContent = `Décompression (${index + 1}/${entries.length}) : ${entry.path}`;
-          const extractedFile = await withTimeout(
-            entry.compressedFile.extract(),
-            90000,
-            `Le fichier ne répond pas pendant son extraction : ${entry.path}`
+        const storySource = entries.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
+        if (storySource) {
+          const extractedEntries = [];
+          for (let index = 0; index < entries.length; index++) {
+            const entry = entries[index];
+            status.textContent = "Décompression (" + (index + 1) + "/" + entries.length + ") : " + entry.path;
+            const blob = await withTimeout(
+              entry.compressedFile.extract(),
+              90000,
+              "Le fichier ne répond pas pendant son extraction : " + entry.path
+            );
+            extractedEntries.push({ path: entry.path, blob });
+            if (entry === storySource) storyText = await blob.text();
+          }
+          files = extractedEntries;
+          archiveType = "7z";
+        } else if (entries.some(entry => /(?:^|\/)ni$/i.test(entry.path))) {
+          status.textContent = "Archive Lunii détectée. Lecture des index…";
+          const converted = await convertLuniiArchive(
+            entries,
+            async entry => {
+              if (!entry) throw new Error("Fichier absent de l'archive Lunii.");
+              const blob = await withTimeout(
+                entry.compressedFile.extract(),
+                90000,
+                "Le moteur 7z ne répond pas sur : " + entry.path
+              );
+              return new Uint8Array(await blob.arrayBuffer());
+            },
+            titleFromFile,
+            (current, total, path) => {
+              status.textContent = "Conversion Lunii : " + current + "/" + total + " ressources · " + path;
+            }
           );
-          extractedEntries.push({ path: entry.path, blob: extractedFile });
+          files = converted.files;
+          storyText = JSON.stringify(converted.story);
+          archiveType = "lunii";
+        } else {
+          const names = entries.slice(0, 20).map(entry => entry.path).join(", ");
+          throw new Error("Format 7z non reconnu. Aucun story.json ni index Lunii. Fichiers : " + (names || "aucun"));
         }
-        files = extractedEntries;
       } finally {
         try { await archive.close?.(); } catch (closeError) { console.warn("Fermeture du moteur 7z :", closeError); }
       }
-      status.textContent = `${files.length} fichier(s) récupéré(s). Vérification du pack…`;
-      if (!files.length) throw new Error("Aucun fichier n'a été récupéré par le moteur 7z. Vérifie que l'archive contient bien des fichiers.");
-      const storyEntry = files.find(entry => {
-        const pathName = String(entry.path || "").replace(/\\/g, "/").split("/").pop().trim().toLowerCase();
-        const fileName = String(entry.blob?.name || "").trim().toLowerCase();
-        return pathName === "story.json" || fileName === "story.json";
-      });
-      if (!storyEntry) {
-        const names = files.map(entry => entry.path || entry.blob?.name || "(nom inconnu)").slice(0, 12).join(", ");
-        throw new Error(`Le fichier story.json est absent de cette archive. Fichiers détectés : ${names || "aucun nom lisible"}`);
-      }
-      storyText = await storyEntry.blob.text();
     } else {
       const zip = await JSZip.loadAsync(file);
       const storyFile = zip.file(/(^|\/)story\.json$/i)[0];
-      if (!storyFile) throw new Error("Le fichier story.json est absent.");
-      storyText = await storyFile.async("text");
-      zipData = await file.arrayBuffer();
+      if (storyFile) {
+        storyText = await storyFile.async("text");
+        zipData = await file.arrayBuffer();
+        archiveType = "zip";
+      } else {
+        const entries = Object.values(zip.files)
+          .filter(entry => !entry.dir)
+          .map(entry => ({ path: entry.name, file: entry }));
+        if (!entries.some(entry => /(?:^|\/)ni$/i.test(entry.path))) {
+          throw new Error("Le fichier story.json est absent et aucun index Lunii (ni) n'a été trouvé.");
+        }
+        status.textContent = "Archive Lunii détectée. Lecture des index…";
+        const converted = await convertLuniiArchive(
+          entries,
+          async entry => {
+            if (!entry) throw new Error("Fichier absent de l'archive Lunii.");
+            return entry.file.async("uint8array");
+          },
+          titleFromFile,
+          (current, total, path) => {
+            status.textContent = "Conversion Lunii : " + current + "/" + total + " ressources · " + path;
+          }
+        );
+        files = converted.files;
+        storyText = JSON.stringify(converted.story);
+        archiveType = "lunii";
+      }
     }
+
     const story = JSON.parse(storyText);
-    if (!Array.isArray(story.stageNodes) || !Array.isArray(story.actionNodes)) throw new Error("Structure de pack non reconnue.");
-    const title = story.title || file.name.replace(/\.(zip|7z)$/i, "");
+    if (!Array.isArray(story.stageNodes) || !Array.isArray(story.actionNodes)) {
+      throw new Error("Structure de pack non reconnue après conversion.");
+    }
+    const title = story.title || titleFromFile;
     const record = {
-      id: `${Date.now()}-${title}`, title, importedAt: new Date().toISOString(),
-      archiveType: is7z ? "7z" : "zip", zip: zipData, files: is7z ? files : null
+      id: Date.now() + "-" + title,
+      title,
+      importedAt: new Date().toISOString(),
+      archiveType,
+      zip: zipData,
+      files: archiveType === "7z" || archiveType === "lunii" ? files : null
     };
     await dbRequest("readwrite", s => s.put(record));
-    status.textContent = `« ${title} » ajouté à la bibliothèque de cet appareil.`;
+    status.textContent = "« " + title + " » ajouté à la bibliothèque de cet appareil.";
     await refreshLibrary();
   } catch (error) {
-    console.error(error); status.textContent = "Import impossible : " + (error.message || "archive invalide");
-  } finally { document.querySelector("#file").value = ""; }
+    console.error(error);
+    status.textContent = "Import impossible : " + (error.message || "archive invalide");
+  } finally {
+    document.querySelector("#file").value = "";
+  }
 }
 async function requestImmersiveMode() {
   const player = document.querySelector("#player");
@@ -256,7 +289,7 @@ async function loadPack(id) {
     const record = (await listPacks()).find(p => p.id === id);
     if (!record) throw new Error("Ce pack n'existe plus dans la bibliothèque.");
     let zip = null, files = new Map();
-    if (record.archiveType === "7z" && Array.isArray(record.files)) {
+    if ((record.archiveType === "7z" || record.archiveType === "lunii") && Array.isArray(record.files)) {
       files = new Map(record.files.map(entry => [entry.path, entry.blob]));
     } else {
       zip = await JSZip.loadAsync(record.zip);
