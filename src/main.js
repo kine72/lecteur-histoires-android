@@ -175,38 +175,44 @@ async function importPack(file) {
           return { path, compressedFile };
         }).filter(entry => entry.path && typeof entry.compressedFile?.extract === "function");
 
-        const storySource = entries.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
+        // Extraction globale en un seul passage : bien plus efficace avec les archives 7z
+        // solides, qui peuvent sinon recalculer la décompression pour chaque fichier.
+        status.textContent = "Décompression optimisée de l'archive 7z…";
+        let extractedCount = 0;
+        const extractedTree = await withTimeout(
+          archive.extractFiles(entry => {
+            extractedCount++;
+            const currentPath = String(entry?.path || "") + String(entry?.file?.name || "");
+            status.textContent = "Décompression 7z : " + extractedCount + "/" + entries.length +
+              (currentPath ? " · " + currentPath : "");
+          }),
+          180000,
+          "La décompression 7z est trop longue ou le moteur ne répond plus."
+        );
+        const extractedEntries = flattenArchive(extractedTree);
+        if (!extractedEntries.length) throw new Error("Aucun fichier n'a pu être extrait de cette archive 7z.");
+        files = extractedEntries;
+        const extractedByPath = new Map(extractedEntries.map(entry => [
+          entry.path.replace(/\\/g, "/").replace(/^\\/+/, "").toLowerCase(), entry.blob
+        ]));
+        const storySource = extractedEntries.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
         if (storySource) {
-          const extractedEntries = [];
-          for (let index = 0; index < entries.length; index++) {
-            const entry = entries[index];
-            status.textContent = "Décompression (" + (index + 1) + "/" + entries.length + ") : " + entry.path;
-            const blob = await withTimeout(
-              entry.compressedFile.extract(),
-              90000,
-              "Le fichier ne répond pas pendant son extraction : " + entry.path
-            );
-            extractedEntries.push({ path: entry.path, blob });
-            if (entry === storySource) storyText = await blob.text();
-          }
-          files = extractedEntries;
+          storyText = await storySource.blob.text();
           archiveType = "7z";
-        } else if (entries.some(entry => /(?:^|\/)ni$/i.test(entry.path))) {
-          status.textContent = "Archive Lunii détectée. Lecture des index…";
+        } else if (entries.some(entry => /(?:^|\\/)ni$/i.test(entry.path))) {
+          status.textContent = "Conversion des ressources Lunii…";
           const converted = await convertLuniiArchive(
             entries,
             async entry => {
               if (!entry) throw new Error("Fichier absent de l'archive Lunii.");
-              const blob = await withTimeout(
-                entry.compressedFile.extract(),
-                90000,
-                "Le moteur 7z ne répond pas sur : " + entry.path
-              );
+              const normalized = entry.path.replace(/\\/g, "/").replace(/^\\/+/, "").toLowerCase();
+              const blob = extractedByPath.get(normalized);
+              if (!blob) throw new Error("Fichier extrait introuvable : " + entry.path);
               return new Uint8Array(await blob.arrayBuffer());
             },
             titleFromFile,
             (current, total, path) => {
-              status.textContent = "Conversion Lunii : " + current + "/" + total + " ressources · " + path;
+              status.textContent = "Préparation Lunii : " + current + "/" + total + " ressources · " + path;
             }
           );
           files = converted.files;
