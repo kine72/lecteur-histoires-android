@@ -6,7 +6,7 @@ import "./style.css";
 
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
-Archive.init({ workerUrl: `${import.meta.env.BASE_URL}worker-bundle.js` });
+Archive.init({ workerUrl: `${import.meta.env.BASE_URL}libarchive/worker-bundle.js` });
 const MAX_AUDIO_VOLUME = 0.35; // Limitation logicielle, non équivalente à un niveau sonore certifié en dB.
 let db, pack = null, stageMap = new Map(), actionMap = new Map();
 let currentStage = null, currentAction = null, selectedIndex = 0;
