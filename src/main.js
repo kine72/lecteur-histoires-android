@@ -140,15 +140,25 @@ async function importPack(file) {
       status.textContent = "Ouverture de l'archive 7z…";
       const archive = await open7zArchive(file);
       status.textContent = "Décompression du pack 7z…";
-      // extractFiles() renvoie l'arborescence complète. Le callback de libarchive.js
-      // est planifié avec setTimeout et n'est donc pas terminé lorsque sa Promise se résout.
-      // L'utiliser ici provoquait une liste vide et empêchait l'installation du pack.
-      const extractedTree = await withTimeout(
-        archive.extractFiles(),
+      // Extraction fichier par fichier : c'est le mécanisme de libarchive.js
+      // qui avait effectivement décompressé les packs dans la version précédente.
+      // Ne pas utiliser l'arborescence retournée par extractFiles() ici.
+      const extractedEntries = [];
+      await withTimeout(
+        archive.extractFiles(entry => {
+          const extractedFile = entry?.file;
+          if (!extractedFile) return;
+          const directory = String(entry.path || "").replace(/^\\/+|\\/+$/g, "");
+          const filename = extractedFile.name || entry.name || "";
+          const path = [directory, filename].filter(Boolean).join("/");
+          if (!path) return;
+          extractedEntries.push({ path, blob: extractedFile });
+          status.textContent = `Décompression : ${path}`;
+        }),
         180000,
         "La décompression dépasse 3 minutes. Le pack est peut-être endommagé ou trop volumineux."
       );
-      files = flattenArchive(extractedTree);
+      files = extractedEntries;
       status.textContent = `${files.length} fichier(s) récupéré(s). Vérification du pack…`;
       if (!files.length) throw new Error("Aucun fichier n'a été récupéré par le moteur 7z. Vérifie que l'archive contient bien des fichiers.");
       const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
