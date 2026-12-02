@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  base: "./",
+  base: "/lecteur-histoires-android/",
   plugins: [VitePWA({
     registerType: "autoUpdate",
     includeAssets: ["icons/icon-192.svg", "icons/icon-512.svg", "worker-bundle.js"],
