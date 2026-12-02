@@ -130,7 +130,7 @@ async function importPack(file) {
           const filename = entry?.file?.name || "";
           const fullPath = String(entry?.path || "") + filename;
           const normalizedPath = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+/g, "/");
-          return { path: normalizedPath, filename };
+          return { path: normalizedPath, filename, compressedFile: entry?.file };
         }).filter(entry => entry.path && entry.filename);
         if (!entries.length) throw new Error("Aucun fichier lisible trouvé dans le pack 7z.");
         const extractedEntries = [];
@@ -140,7 +140,7 @@ async function importPack(file) {
           // Utiliser la méthode portée par le fichier compressé : elle conserve
           // le chemin exact interne à l'archive, y compris les dossiers imbriqués.
           const extractedFile = await withTimeout(
-            entry.file.extract(),
+            entry.compressedFile.extract(),
             90000,
             `Le fichier ne répond pas pendant son extraction : ${entry.path}`
           );
