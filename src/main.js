@@ -94,7 +94,7 @@ async function refreshLibrary() {
         let storedStoryText = "";
         if (p.archiveType === "zip" && p.zip) {
           const storedZip = await JSZip.loadAsync(p.zip);
-          const storyFile = storedZip.file(/(^|\/)story\.json$/i)[0];
+          const storyFile = storedZip.file(/story[.]json$/i)[0];
           if (storyFile) storedStoryText = await storyFile.async("text");
         } else if (Array.isArray(p.files)) {
           const storyFile = p.files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
