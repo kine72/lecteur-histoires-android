@@ -87,9 +87,11 @@ export async function convertLuniiArchive(entries, readEntry, title, onProgress 
   if (!liEntry || !riEntry || !siEntry) {
     throw new Error("Le pack Lunii est incomplet : un index li, ri ou si manque.");
   }
-  const [niBytes, liCiphered, riCiphered, siCiphered] = await Promise.all([
-    readEntry(niEntry), readEntry(liEntry), readEntry(riEntry), readEntry(siEntry)
-  ]);
+  // Une extraction à la fois : le worker 7z est partagé par toutes les ressources.
+  const niBytes = await readEntry(niEntry);
+  const liCiphered = await readEntry(liEntry);
+  const riCiphered = await readEntry(riEntry);
+  const siCiphered = await readEntry(siEntry);
 
   const li = readInt32Array(decryptLuniiBlock(liCiphered), "li");
   const resources = readIndexStrings(decryptLuniiBlock(riCiphered), "ri");
