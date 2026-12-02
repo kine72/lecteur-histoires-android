@@ -71,7 +71,7 @@ function renderShell() {
         <p id="rotate-hint">Tournez votre appareil en mode paysage pour profiter du lecteur.</p>
       </section>
     </main>
-    <footer id="library-footer" class="foot">LECTEUR D'HISTOIRES · MODE HORS LIGNE</footer>`;
+    <footer id="library-footer" class="foot">Atelier d'histoires (by VB) · Créé le 02/12/2026</footer>`;
 }
 async function refreshLibrary() {
   const rows = await listPacks(), el = document.querySelector("#packs");
