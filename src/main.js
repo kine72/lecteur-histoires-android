@@ -10,6 +10,7 @@ const DB_NAME = "lecteur-histoires";
 Archive.init({ workerUrl: `${import.meta.env.BASE_URL}libarchive/worker-bundle.js` });
 const MAX_AUDIO_VOLUME = 0.5; // Limitation logicielle, non équivalente à un niveau sonore certifié en dB.
 let db, pack = null, stageMap = new Map(), actionMap = new Map();
+let availablePacks = [], selectedPackIndex = 0;
 let currentStage = null, currentAction = null, selectedIndex = 0;
 const audio = new Audio();
 audio.volume = MAX_AUDIO_VOLUME;
@@ -46,90 +47,45 @@ function listPacks() {
   });
 }
 function renderShell() {
-  app.innerHTML = `
-    <header id="library-header">
-      <div class="brand"><b>✦</b><span><small>LECTEUR AUTONOME</small><strong>Mes histoires</strong></span></div>
-      <div class="header-actions">
-        <label class="add-story">＋ Ajouter une histoire<input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>
-        <button id="install" hidden>Installer</button>
-      </div>
-    </header>
-    <main>
-      <section id="library">
-        <p id="status">Vos histoires restent sur cet appareil, même hors connexion.</p>
-        <h2 class="section">MA BIBLIOTHÈQUE</h2><div id="packs" class="story-grid"></div>
-      </section>
-      <section id="player" hidden>
-        <div class="player-topbar"><button id="back" class="back">‹ Bibliothèque</button></div>
-        <div class="lunii-player">
-          <div class="left-controls">
-            <div class="arrows"><button id="left" aria-label="Précédent">‹</button><button id="right" aria-label="Suivant">›</button></div>
-          </div>
-          <div class="device"><div class="screen"><div id="view"></div></div></div>
-          <div class="right-controls">
-            <button id="home" aria-label="Accueil"><span>⌂</span><small>Accueil</small></button>
-            <button id="play" aria-label="Pause"><span>Ⅱ</span><small>Pause</small></button>
-            <button id="ok" class="ok"><span>OK</span><small>Valider</small></button>
-          </div>
-        </div>
-        <p id="playing"></p>
-        <p id="rotate-hint">Tournez votre appareil en mode paysage pour profiter du lecteur.</p>
-      </section>
-    </main>
-    <footer id="library-footer" class="foot">Atelier d'histoires (by VB) · Créé le 02/12/2026</footer>`;
+  app.innerHTML = '<header id="library-header">' +
+    '<label class="add-story" id="add-story"><span class="add-symbol">＋</span><span>AJOUTER UNE HISTOIRE</span><span class="progress-ring" id="progress-ring" aria-hidden="true"></span><input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>' +
+    '<button id="install" hidden>Installer</button></header>' +
+    '<main><section id="player"><div class="lunii-player">' +
+    '<div class="left-controls"><div class="arrows"><button id="left" aria-label="Précédent">‹</button><button id="right" aria-label="Suivant">›</button></div></div>' +
+    '<div class="device"><div class="screen"><div id="view"></div></div></div>' +
+    '<div class="right-controls"><button id="home" aria-label="Accueil"><span>⌂</span><small>Accueil</small></button><button id="play" aria-label="Pause"><span>Ⅱ</span><small>Pause</small></button><button id="ok" class="ok"><span>OK</span><small>Valider</small></button></div>' +
+    '</div><p id="playing"></p><p id="rotate-hint">Tournez votre appareil en mode paysage pour profiter du lecteur.</p></section><p id="status" role="status" aria-live="polite"></p></main>' +
+    '<footer id="library-footer" class="foot">Atelier d\\'histoires (by VB) · Créé le 02/12/2026</footer>';
 }
-async function refreshLibrary() {
-  libraryObjectUrls.forEach(URL.revokeObjectURL);
-  libraryObjectUrls = [];
-  const rows = await listPacks(), el = document.querySelector("#packs");
+async function renderPackSelector() {
+  const rows = await listPacks();
+  availablePacks = rows;
+  if (selectedPackIndex >= rows.length) selectedPackIndex = Math.max(0, rows.length - 1);
+  const view = document.querySelector("#view");
+  document.querySelector("#player").classList.remove("story-mode");
+  document.querySelector("#playing").textContent = "";
+  audio.pause(); audio.removeAttribute("src"); audio.load();
   if (!rows.length) {
-    el.innerHTML = '<p class="empty">Aucune histoire pour le moment. Ajoutez votre premier pack.</p>';
+    view.innerHTML = '<div class="art art-empty" aria-hidden="true">✦</div><small>BIENVENUE</small><h2>Ajoute une histoire</h2><p class="device-hint">Appuie sur « Ajouter une histoire » en haut de l\\'écran</p>';
+    document.querySelector("#left").disabled = true;
+    document.querySelector("#right").disabled = true;
+    document.querySelector("#ok").disabled = true;
     return;
   }
-  const cards = await Promise.all(rows.map(async p => {
-    let coverBlob = p.cover || null;
-    // Récupère aussi la couverture des histoires déjà importées avant cette mise à jour.
-    if (!coverBlob) {
-      try {
-        let storedStoryText = "";
-        if (p.archiveType === "zip" && p.zip) {
-          const storedZip = await JSZip.loadAsync(p.zip);
-          const storyFile = storedZip.file(/story[.]json$/i)[0];
-          if (storyFile) storedStoryText = await storyFile.async("text");
-        } else if (Array.isArray(p.files)) {
-          const storyFile = p.files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
-          if (storyFile) storedStoryText = await storyFile.blob.text();
-        }
-        if (storedStoryText) {
-          coverBlob = await findCoverBlob(JSON.parse(storedStoryText), p.zip, p.files, p.archiveType);
-          if (coverBlob) {
-            p.cover = coverBlob;
-            await dbRequest("readwrite", store => store.put(p));
-          }
-        }
-      } catch (error) { console.warn("Couverture non disponible pour", p.title, error); }
-    }
-    let coverUrl = "";
-    if (coverBlob instanceof Blob) {
-      coverUrl = URL.createObjectURL(coverBlob);
-      libraryObjectUrls.push(coverUrl);
-    }
-    return `<article class="story-card">
-      <button class="story-open" data-open="${esc(p.id)}" aria-label="Lire ${esc(p.title)}">
-        <span class="story-cover">${coverUrl ? `<img src="${coverUrl}" alt="">` : '<span class="cover-fallback">✦</span>'}</span>
-        <span class="story-title">${esc(p.title)}</span>
-      </button>
-      <button class="story-delete" data-delete="${esc(p.id)}" aria-label="Supprimer cette histoire">×</button>
-    </article>`;
-  }));
-  el.innerHTML = cards.join("");
-  el.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => loadPack(b.dataset.open)));
-  el.querySelectorAll("[data-delete]").forEach(b => b.addEventListener("click", async () => {
-    if (confirm("Supprimer cette histoire de l'appareil ?")) {
-      await dbRequest("readwrite", store => store.delete(b.dataset.delete));
-      await refreshLibrary();
-    }
-  }));
+  document.querySelector("#left").disabled = false;
+  document.querySelector("#right").disabled = false;
+  document.querySelector("#ok").disabled = false;
+  const selected = rows[selectedPackIndex];
+  const coverUrl = selected.cover instanceof Blob ? URL.createObjectURL(selected.cover) : null;
+  if (coverUrl) objectUrls.push(coverUrl);
+  view.innerHTML = (coverUrl ? '<div class="art" id="selector-art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>') +
+    '<small>CHOISIS TON HISTOIRE · ' + (selectedPackIndex + 1) + ' / ' + rows.length + '</small><h2>' + esc(selected.title) + '</h2><p class="device-hint">‹  › pour choisir · OK pour écouter</p>';
+  if (coverUrl) document.querySelector("#selector-art").style.backgroundImage = 'url("' + coverUrl + '")';
+}
+function movePackSelection(delta) {
+  if (!availablePacks.length) return;
+  selectedPackIndex = (selectedPackIndex + delta + availablePacks.length) % availablePacks.length;
+  renderPackSelector();
 }
 function normalizeArchivePath(path) {
   return String(path || "").replaceAll("\\", "/").split("/").filter(Boolean).join("/").toLowerCase();
@@ -298,12 +254,16 @@ async function importPack(file) {
       files: archiveType === "7z" || archiveType === "lunii" ? files : null
     };
     await dbRequest("readwrite", s => s.put(record));
-    status.textContent = "« " + title + " » ajouté à la bibliothèque de cet appareil.";
-    await refreshLibrary();
+    status.textContent = "« " + title + " » ajouté.";
+    selectedPackIndex = 0;
+    await renderPackSelector();
   } catch (error) {
     console.error(error);
     status.textContent = "Import impossible : " + (error.message || "archive invalide");
   } finally {
+    document.querySelector("#add-story")?.classList.remove("is-importing");
+    document.querySelector("#progress-ring")?.classList.remove("indeterminate");
+    document.querySelector("#progress-ring")?.style.setProperty("--progress", "0deg");
     document.querySelector("#file").value = "";
   }
 }
@@ -354,7 +314,6 @@ async function closePack() {
 }
 async function loadPack(id) {
   const player = document.querySelector("#player");
-  document.querySelector("#library").hidden = true;
   player.hidden = false;
   // Ces appels doivent partir directement du clic utilisateur sur Android.
   const immersivePromise = requestImmersiveMode();
@@ -381,8 +340,7 @@ async function loadPack(id) {
   } catch (error) {
     console.error(error);
     await closePack();
-    document.querySelector("#player").hidden = true;
-    document.querySelector("#library").hidden = false;
+    await renderPackSelector();
     document.querySelector("#status").textContent = "Ouverture impossible : " + error.message;
   }
 }
@@ -471,11 +429,9 @@ function activate() {
   if (!transition?.actionNode) { if (currentStage?.type === "story") goHome(); return; }
   enterAction(transition.actionNode, transition.optionIndex || 0);
 }
-function goHome() {
-  if (!pack) return;
-  currentAction = null;
-  const cover = pack.story.stageNodes.find(s => s.type === "cover");
-  if (cover) showStage(cover.uuid);
+async function goHome() {
+  if (pack) await closePack();
+  await renderPackSelector();
 }
 function updatePlayButton() {
   const button = document.querySelector("#play");
@@ -485,12 +441,13 @@ function updatePlayButton() {
 }
 function bind() {
   document.querySelector("#file").addEventListener("change", e => importPack(e.target.files?.[0]));
-  document.querySelector("#back").addEventListener("click", async () => { await closePack(); document.querySelector("#player").hidden = true; document.querySelector("#library").hidden = false; });
-  document.querySelector("#left").addEventListener("click", () => moveSelection(-1));
-  document.querySelector("#right").addEventListener("click", () => moveSelection(1));
-  document.querySelector("#ok").addEventListener("click", () => { enableKeepAwake(); activate(); });
-  document.querySelector("#home").addEventListener("click", () => { enableKeepAwake(); goHome(); });
+  const hideAddBanner = () => document.querySelector("#add-story")?.classList.add("banner-hidden");
+  document.querySelector("#left").addEventListener("click", () => { hideAddBanner(); if (pack) moveSelection(-1); else movePackSelection(-1); });
+  document.querySelector("#right").addEventListener("click", () => { hideAddBanner(); if (pack) moveSelection(1); else movePackSelection(1); });
+  document.querySelector("#ok").addEventListener("click", () => { hideAddBanner(); enableKeepAwake(); if (pack) activate(); else if (availablePacks[selectedPackIndex]) loadPack(availablePacks[selectedPackIndex].id); });
+  document.querySelector("#home").addEventListener("click", () => { hideAddBanner(); enableKeepAwake(); goHome(); });
   document.querySelector("#play").addEventListener("click", () => {
+    hideAddBanner();
     if (audio.paused) { enableKeepAwake(); audio.play().catch(() => {}); }
     else audio.pause();
     updatePlayButton();
@@ -507,9 +464,9 @@ function bind() {
   });
   window.addEventListener("keydown", e => {
     if (document.querySelector("#player").hidden) return;
-    if (e.key === "ArrowLeft") moveSelection(-1);
-    if (e.key === "ArrowRight") moveSelection(1);
-    if (e.key === "Enter" || e.key === " ") activate();
+    if (e.key === "ArrowLeft") { if (pack) moveSelection(-1); else movePackSelection(-1); }
+    if (e.key === "ArrowRight") { if (pack) moveSelection(1); else movePackSelection(1); }
+    if (e.key === "Enter" || e.key === " ") { if (pack) activate(); else if (availablePacks[selectedPackIndex]) loadPack(availablePacks[selectedPackIndex].id); }
     if (e.key === "Escape") goHome();
   });
 }
@@ -521,7 +478,7 @@ async function startApplication() {
     bind();
     try {
       db = await openDatabase();
-      await refreshLibrary();
+      await renderPackSelector();
     } catch (error) {
       console.error("Initialisation de la bibliothèque impossible", error);
       const status = document.querySelector("#status");
