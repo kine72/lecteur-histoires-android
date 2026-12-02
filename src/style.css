@@ -47,3 +47,56 @@ article{display:flex;background:var(--surface);border:1px solid var(--line);bord
 @media (orientation:portrait) and (max-width:900px){#rotate-hint{display:block}.lunii-player{grid-template-columns:66px minmax(0,1fr) 66px;gap:8px}.device{padding:8px}.screen{aspect-ratio:1/1}.arrows{flex-direction:column}.left-controls button{width:48px;height:48px}.right-controls button{width:48px;height:48px}.right-controls .ok{width:56px;height:56px}}
 @media (orientation:landscape) and (max-height:520px){#player{min-height:100dvh}.lunii-player{grid-template-columns:minmax(90px,1fr) minmax(210px,34vh) minmax(90px,1fr);max-height:78dvh;gap:20px}.device{padding:8px;border-radius:25px}.screen{border-radius:16px}.right-controls{gap:7px}.right-controls button{width:46px;height:46px}.right-controls .ok{width:54px;height:54px}.left-controls button{width:46px;height:46px}#player:fullscreen{padding:2vh 3vw}}
 @media(min-width:900px){main{max-width:880px}}
+
+
+/* Nouvelle interface bibliothèque / lecture : thème noir, couvertures en mosaïque. */
+:root{color-scheme:dark;--ink:#f4f4f5;--muted:#a1a1aa;--paper:#050505;--surface:#141414;--line:#292929;--accent:#d7d0ff;--accent-soft:#272333}
+html,body{min-height:100%;background:#050505;color:#f4f4f5}
+body{background:#050505;color:#f4f4f5}
+#app{min-height:100dvh;background:#050505}
+#library-header{height:68px;background:#050505;border-bottom:1px solid #222;padding:0 max(18px,calc((100vw - 1100px)/2));position:sticky;top:0;z-index:5}
+.brand>b{background:#f4f4f5;color:#111;box-shadow:none}
+.brand small{color:#8b8b93}
+.brand strong{color:#fff}
+.header-actions{display:flex;align-items:center;gap:10px}
+.add-story{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:#f4f4f5;color:#111;border-radius:999px;padding:11px 17px;font-size:12px;font-weight:800;cursor:pointer}
+.add-story input{display:none}
+#install{background:#262626;color:#fff;border:1px solid #3a3a3a}
+main{max-width:1100px;padding:24px 20px 50px}
+#status{color:#92929a;min-height:18px;margin:2px 0 24px;font-size:12px}
+.section{color:#a1a1aa;font-size:10px;letter-spacing:1.8px;margin:12px 0 18px}
+.story-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:22px}
+article.story-card{position:relative;display:block;padding:0;margin:0;background:transparent;border:0;border-radius:0;box-shadow:none;min-width:0}
+.story-open{display:flex;flex-direction:column;align-items:stretch;gap:10px;width:100%;padding:0;text-align:left;color:#fff}
+.story-cover{display:block;width:100%;aspect-ratio:1/1;background:#171717;border:1px solid #2a2a2a;border-radius:14px;overflow:hidden}
+.story-cover img{display:block;width:100%;height:100%;object-fit:cover}
+.cover-fallback{display:grid;place-items:center;width:100%;height:100%;font-size:48px;color:#777}
+.story-title{display:block;font-size:13px;font-weight:650;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:24px}
+.story-delete{position:absolute;right:7px;top:7px;width:30px;height:30px;border:1px solid #444;border-radius:50%;background:#090909d9;color:#fff;font-size:19px;line-height:1}
+.story-delete:active{background:#333}
+.empty{background:#111;border:1px dashed #383838;color:#aaa}
+#player{background:#000;color:#fff;width:100%;min-height:calc(100dvh - 68px);padding:0 20px 18px}
+.player-topbar{height:54px;display:flex;align-items:center;max-width:1100px;margin:0 auto;width:100%}
+#player .back{padding:8px 0;color:#d4d4d8}
+.lunii-player{max-width:1000px;grid-template-columns:minmax(76px,1fr) minmax(260px,1.15fr) minmax(76px,1fr);gap:clamp(12px,3vw,34px)}
+.device{background:#050505;border:0;border-radius:0;padding:0;box-shadow:none}
+.screen{background:#000;border:0;border-radius:0;padding:18px}
+#view>small{color:#a1a1aa}
+#view h2{color:#fff}
+.art-empty{background:#171717;color:#aaa}
+.lunii-player button{background:#171717;color:#fff;border-color:#393939;box-shadow:none}
+.lunii-player button:active{background:#303030;color:#fff}
+.right-controls button small{color:#b4b4bb}
+.right-controls .ok{background:#f4f4f5;color:#111;border-color:#f4f4f5}
+.right-controls .ok small{color:#333}
+.right-controls .ok:active{background:#d4d4d8;color:#111}
+#playing{color:#aaa}
+#rotate-hint{color:#aaa}
+#player:fullscreen{background:#000;color:#fff}
+#player:fullscreen .back{color:#ddd}
+#player:fullscreen #playing{color:#aaa}
+#player:fullscreen .right-controls button{background:#171717;color:#fff;border-color:#393939}
+#player:fullscreen .right-controls .ok{background:#f4f4f5;color:#111;border-color:#f4f4f5}
+#player:fullscreen .right-controls .ok small{color:#333}
+.foot{background:#050505;color:#666;border-top:1px solid #181818}
+@media(max-width:520px){.story-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}main{padding:20px 16px 38px}.add-story{padding:10px 12px;font-size:11px}.brand strong{font-size:15px}.brand>b{width:36px;height:36px}}
