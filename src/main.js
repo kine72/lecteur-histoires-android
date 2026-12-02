@@ -102,33 +102,6 @@ function withTimeout(promise, milliseconds, message) {
     })
   ]).finally(() => clearTimeout(timer));
 }
-async function open7zArchive(file) {
-  const workerUrl = `${import.meta.env.BASE_URL}libarchive/worker-bundle.js`;
-  const archive = new Archive(file, { workerUrl });
-  const worker = archive._worker;
-  const workerFailure = new Promise((_, reject) => {
-    worker.addEventListener("error", event => {
-      event.preventDefault();
-      reject(new Error(
-        `Erreur du moteur 7z : ${event.message || "impossible de charger le worker"} (${event.filename || workerUrl})`
-      ));
-    }, { once: true });
-    worker.addEventListener("messageerror", () => {
-      reject(new Error("Le moteur 7z a envoyé un message illisible."));
-    }, { once: true });
-  });
-  try {
-    await withTimeout(
-      Promise.race([archive.open(), workerFailure]),
-      45000,
-      "Le moteur 7z ne s'est pas initialisé en 45 secondes. Le worker ou le fichier WebAssembly est inaccessible."
-    );
-    return archive;
-  } catch (error) {
-    try { archive.close(); } catch (_) {}
-    throw error;
-  }
-}
 async function importPack(file) {
   if (!file) return;
   const status = document.querySelector("#status");
@@ -138,7 +111,11 @@ async function importPack(file) {
     const is7z = /\.7z$/i.test(file.name);
     if (is7z) {
       status.textContent = "Ouverture de l'archive 7z…";
-      const archive = await open7zArchive(file);
+      const archive = await withTimeout(
+        Archive.open(file),
+        90000,
+        "Le moteur 7z ne répond pas. Vérifie que le pack n'est pas protégé par mot de passe."
+      );
       status.textContent = "Décompression du pack 7z…";
       // Extraction fichier par fichier : c'est le mécanisme de libarchive.js
       // qui avait effectivement décompressé les packs dans la version précédente.
@@ -148,7 +125,7 @@ async function importPack(file) {
         archive.extractFiles(entry => {
           const extractedFile = entry?.file;
           if (!extractedFile) return;
-          const directory = String(entry.path || "").replace(/^\\/+|\\/+$/g, "");
+          const directory = String(entry.path || "").replace(/^\/+|\/+$/g, "");
           const filename = extractedFile.name || entry.name || "";
           const path = [directory, filename].filter(Boolean).join("/");
           if (!path) return;
