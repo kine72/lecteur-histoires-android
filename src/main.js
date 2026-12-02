@@ -131,6 +131,9 @@ async function refreshLibrary() {
     }
   }));
 }
+function normalizeArchivePath(path) {
+  return String(path || "").replaceAll("\\", "/").split("/").filter(Boolean).join("/").toLowerCase();
+}
 function flattenArchive(tree, prefix = "", output = []) {
   for (const [name, value] of Object.entries(tree || {})) {
     const path = prefix ? `${prefix}/${name}` : name;
@@ -215,19 +218,19 @@ async function importPack(file) {
         if (!extractedEntries.length) throw new Error("Aucun fichier n'a pu être extrait de cette archive 7z.");
         files = extractedEntries;
         const extractedByPath = new Map(extractedEntries.map(entry => [
-          entry.path.replace(/\\/g, "/").replace(/^\\/+/, "").toLowerCase(), entry.blob
+          normalizeArchivePath(entry.path), entry.blob
         ]));
         const storySource = extractedEntries.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
         if (storySource) {
           storyText = await storySource.blob.text();
           archiveType = "7z";
-        } else if (entries.some(entry => /(?:^|\\/)ni$/i.test(entry.path))) {
+        } else if (entries.some(entry => normalizeArchivePath(entry.path).split("/").pop() === "ni")) {
           status.textContent = "Conversion des ressources Lunii…";
           const converted = await convertLuniiArchive(
             entries,
             async entry => {
               if (!entry) throw new Error("Fichier absent de l'archive Lunii.");
-              const normalized = entry.path.replace(/\\/g, "/").replace(/^\\/+/, "").toLowerCase();
+              const normalized = normalizeArchivePath(entry.path);
               const blob = extractedByPath.get(normalized);
               if (!blob) throw new Error("Fichier extrait introuvable : " + entry.path);
               return new Uint8Array(await blob.arrayBuffer());
