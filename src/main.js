@@ -117,16 +117,25 @@ async function importPack(file) {
         "Le moteur 7z ne répond pas. Essaie de réexporter le pack en 7z sans mot de passe."
       );
       status.textContent = "Décompression du pack 7z…";
-      const extracted = await withTimeout(
+      const extractedEntries = [];
+      await withTimeout(
         archive.extractFiles(entry => {
-          const current = entry?.path || entry?.file?.name;
-          if (current) status.textContent = `Décompression : ${current}`;
+          // libarchive.js 1.3.0 fournit chaque fichier sous { file, path }.
+          // Avec un callback, il ne faut pas attendre un arbre retourné par extractFiles().
+          const extractedFile = entry?.file;
+          if (!extractedFile) return;
+          const directory = String(entry.path || "").replace(/^\\/+|\\/+$/g, "");
+          const filename = extractedFile.name || entry.name || "";
+          const path = [directory, filename].filter(Boolean).join("/");
+          if (!path) return;
+          extractedEntries.push({ path, blob: extractedFile });
+          status.textContent = `Décompression : ${path}`;
         }),
         180000,
         "La décompression dépasse 3 minutes. Le pack est peut-être endommagé ou trop volumineux."
       );
-      files = flattenArchive(extracted);
-      if (!files.length) throw new Error("Aucun fichier n'a pu être extrait de cette archive.");
+      files = extractedEntries;
+      if (!files.length) throw new Error("Aucun fichier n'a été récupéré par le moteur 7z. Vérifie que l'archive contient bien des fichiers.");
       const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
       if (!storyEntry) throw new Error("Le fichier story.json est absent de cette archive.");
       storyText = await storyEntry.blob.text();
@@ -246,7 +255,7 @@ async function getAssetUrl(name) {
   objectUrls.push(url);
   return url;
 }
-async function showStage(uuid) {
+async function showStage(uuid, promptAudio = null) {
   const stage = stageMap.get(uuid);
   if (!stage) return;
   currentStage = stage;
@@ -259,22 +268,51 @@ async function showStage(uuid) {
     if (url && currentStage === stage) document.querySelector("#art").style.backgroundImage = `url("${url}")`;
   }
   audio.pause(); audio.removeAttribute("src"); audio.load(); audio.volume = MAX_AUDIO_VOLUME;
-  if (stage.audio) {
+  const playStageAudio = async () => {
+    if (!stage.audio || currentStage !== stage) return;
     const url = await getAssetUrl(stage.audio);
     if (url && currentStage === stage) {
       audio.src = url;
       audio.play().catch(() => { document.querySelector("#playing").textContent = "Touchez Lecture pour démarrer le son."; });
     }
+  };
+  if (promptAudio) {
+    const promptUrl = await getAssetUrl(promptAudio);
+    if (promptUrl && currentStage === stage) {
+      audio.src = promptUrl;
+      audio.onended = () => { audio.onended = null; playStageAudio(); };
+      audio.play().catch(() => { document.querySelector("#playing").textContent = "Touchez Lecture pour démarrer le son."; });
+    } else {
+      await playStageAudio();
+    }
+  } else {
+    audio.onended = null;
+    await playStageAudio();
   }
   document.querySelector("#playing").textContent = stage.type === "story" ? "Lecture de l'histoire" : "";
   updatePlayButton();
 }
 function enterAction(id, optionIndex = 0) {
-  const action = actionMap.get(id);
+  let action = actionMap.get(id);
   if (!action || !action.options?.length) return;
+
+  // Le pack exporté place un écran "Question" entre la couverture et les choix.
+  // On conserve son annonce vocale, mais on affiche immédiatement le premier titre
+  // avec son illustration : plus d'écran intermédiaire vide.
+  let promptAudio = null;
+  const firstOption = stageMap.get(action.options[0]);
+  if (firstOption?.type === "menu.questionstage" && firstOption.okTransition?.actionNode) {
+    promptAudio = firstOption.audio || null;
+    const choicesAction = actionMap.get(firstOption.okTransition.actionNode);
+    if (choicesAction?.options?.length) {
+      action = choicesAction;
+      optionIndex = firstOption.okTransition.optionIndex ?? optionIndex;
+    }
+  }
+
   currentAction = action;
   selectedIndex = Math.max(0, Math.min(optionIndex, action.options.length - 1));
-  showStage(action.options[selectedIndex]);
+  showStage(action.options[selectedIndex], promptAudio);
 }
 function moveSelection(delta) {
   if (!currentAction?.options?.length || currentStage?.type === "story") return;
