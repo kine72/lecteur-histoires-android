@@ -124,7 +124,7 @@ async function importPack(file) {
           // Avec un callback, il ne faut pas attendre un arbre retourné par extractFiles().
           const extractedFile = entry?.file;
           if (!extractedFile) return;
-          const directory = String(entry.path || "").replace(/^\\/+|\\/+$/g, "");
+          const directory = String(entry.path || "").replace(/^\/+|\/+$/g, "");
           const filename = extractedFile.name || entry.name || "";
           const path = [directory, filename].filter(Boolean).join("/");
           if (!path) return;
