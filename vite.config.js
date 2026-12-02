@@ -5,7 +5,12 @@ export default defineConfig({
   base: "/lecteur-histoires-android/",
   plugins: [VitePWA({
     registerType: "autoUpdate",
-    includeAssets: ["icons/icon-192.svg", "icons/icon-512.svg", "worker-bundle.js"],
+    includeAssets: [
+      "icons/icon-192.svg",
+      "icons/icon-512.svg",
+      "libarchive/worker-bundle.js",
+      "libarchive/wasm-gen/libarchive.wasm"
+    ],
     manifest: {
       name: "Lecteur d'histoires", short_name: "Histoires",
       description: "Lecteur de packs audio hors ligne, complémentaire à Atelier d'histoires.",
@@ -16,6 +21,9 @@ export default defineConfig({
         { src: "icons/icon-512.svg", sizes: "512x512", type: "image/svg+xml", purpose: "any" }
       ]
     },
-    workbox: { globPatterns: ["**/*.{js,css,html,svg,webmanifest}"], navigateFallback: "index.html" }
+    workbox: {
+      globPatterns: ["**/*.{js,css,html,svg,webmanifest,wasm}"],
+      navigateFallback: "index.html"
+    }
   })]
 });
