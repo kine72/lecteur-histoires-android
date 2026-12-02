@@ -117,24 +117,16 @@ async function importPack(file) {
         "Le moteur 7z ne répond pas. Essaie de réexporter le pack en 7z sans mot de passe."
       );
       status.textContent = "Décompression du pack 7z…";
-      const extractedEntries = [];
-      await withTimeout(
-        archive.extractFiles(entry => {
-          // libarchive.js 1.3.0 fournit chaque fichier sous { file, path }.
-          // Avec un callback, il ne faut pas attendre un arbre retourné par extractFiles().
-          const extractedFile = entry?.file;
-          if (!extractedFile) return;
-          const directory = String(entry.path || "").replace(/^\/+|\/+$/g, "");
-          const filename = extractedFile.name || entry.name || "";
-          const path = [directory, filename].filter(Boolean).join("/");
-          if (!path) return;
-          extractedEntries.push({ path, blob: extractedFile });
-          status.textContent = `Décompression : ${path}`;
-        }),
+      // extractFiles() renvoie l'arborescence complète. Le callback de libarchive.js
+      // est planifié avec setTimeout et n'est donc pas terminé lorsque sa Promise se résout.
+      // L'utiliser ici provoquait une liste vide et empêchait l'installation du pack.
+      const extractedTree = await withTimeout(
+        archive.extractFiles(),
         180000,
         "La décompression dépasse 3 minutes. Le pack est peut-être endommagé ou trop volumineux."
       );
-      files = extractedEntries;
+      files = flattenArchive(extractedTree);
+      status.textContent = `${files.length} fichier(s) récupéré(s). Vérification du pack…`;
       if (!files.length) throw new Error("Aucun fichier n'a été récupéré par le moteur 7z. Vérifie que l'archive contient bien des fichiers.");
       const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
       if (!storyEntry) throw new Error("Le fichier story.json est absent de cette archive.");
