@@ -359,12 +359,34 @@ function bind() {
   });
 }
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; document.querySelector("#install").hidden = false; });
-document.addEventListener("DOMContentLoaded", async () => {
-  renderShell(); db = await openDatabase(); bind(); await refreshLibrary();
-  document.querySelector("#install").addEventListener("click", async () => {
-    if (!installPrompt) return;
-    installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null;
-    document.querySelector("#install").hidden = true;
-  });
-  registerSW({ immediate: true });
-});
+async function startApplication() {
+  try {
+    renderShell();
+    window.__lecteurBootOk?.();
+    bind();
+    try {
+      db = await openDatabase();
+      await refreshLibrary();
+    } catch (error) {
+      console.error("Initialisation de la bibliothèque impossible", error);
+      const status = document.querySelector("#status");
+      if (status) status.textContent = "La bibliothèque locale est inaccessible : " + (error.message || error);
+    }
+    document.querySelector("#install").addEventListener("click", async () => {
+      if (!installPrompt) return;
+      installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null;
+      document.querySelector("#install").hidden = true;
+    });
+    try { registerSW({ immediate: true }); }
+    catch (error) { console.error("Enregistrement hors ligne impossible", error); }
+  } catch (error) {
+    console.error("Erreur fatale au démarrage", error);
+    const detail = error && (error.stack || error.message) || String(error);
+    app.innerHTML = '<main style="max-width:680px;margin:8vh auto;padding:24px;background:white;border-radius:16px"><h1 style="color:#a12626">Erreur au démarrage</h1><p>' + esc(detail) + '</p></main>';
+  }
+}
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", startApplication, { once: true });
+} else {
+  startApplication();
+}
