@@ -87,9 +87,31 @@ async function refreshLibrary() {
     return;
   }
   const cards = await Promise.all(rows.map(async p => {
+    let coverBlob = p.cover || null;
+    // Récupère aussi la couverture des histoires déjà importées avant cette mise à jour.
+    if (!coverBlob) {
+      try {
+        let storedStoryText = "";
+        if (p.archiveType === "zip" && p.zip) {
+          const storedZip = await JSZip.loadAsync(p.zip);
+          const storyFile = storedZip.file(/(^|\\/)story\\.json$/i)[0];
+          if (storyFile) storedStoryText = await storyFile.async("text");
+        } else if (Array.isArray(p.files)) {
+          const storyFile = p.files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
+          if (storyFile) storedStoryText = await storyFile.blob.text();
+        }
+        if (storedStoryText) {
+          coverBlob = await findCoverBlob(JSON.parse(storedStoryText), p.zip, p.files, p.archiveType);
+          if (coverBlob) {
+            p.cover = coverBlob;
+            await dbRequest("readwrite", store => store.put(p));
+          }
+        }
+      } catch (error) { console.warn("Couverture non disponible pour", p.title, error); }
+    }
     let coverUrl = "";
-    if (p.cover instanceof Blob) {
-      coverUrl = URL.createObjectURL(p.cover);
+    if (coverBlob instanceof Blob) {
+      coverUrl = URL.createObjectURL(coverBlob);
       libraryObjectUrls.push(coverUrl);
     }
     return `<article class="story-card">
