@@ -116,26 +116,38 @@ async function importPack(file) {
         90000,
         "Le moteur 7z ne répond pas. Vérifie que le pack n'est pas protégé par mot de passe."
       );
-      status.textContent = "Décompression du pack 7z…";
-      // Extraction fichier par fichier : c'est le mécanisme de libarchive.js
-      // qui avait effectivement décompressé les packs dans la version précédente.
-      // Ne pas utiliser l'arborescence retournée par extractFiles() ici.
-      const extractedEntries = [];
-      await withTimeout(
-        archive.extractFiles(entry => {
-          const extractedFile = entry?.file;
-          if (!extractedFile) return;
-          const directory = String(entry.path || "").replace(/^\/+|\/+$/g, "");
-          const filename = extractedFile.name || entry.name || "";
-          const path = [directory, filename].filter(Boolean).join("/");
-          if (!path) return;
-          extractedEntries.push({ path, blob: extractedFile });
-          status.textContent = `Décompression : ${path}`;
-        }),
-        180000,
-        "La décompression dépasse 3 minutes. Le pack est peut-être endommagé ou trop volumineux."
-      );
-      files = extractedEntries;
+      status.textContent = "Lecture du contenu du pack 7z…";
+      // Éviter extractFiles() sur l'archive entière : sur certains packs,
+      // son callback arrive au dernier élément mais sa promesse ne se termine pas.
+      // On liste puis on extrait chaque fichier séparément.
+      try {
+        const listedEntries = await withTimeout(
+          archive.getFilesArray(),
+          90000,
+          "Le moteur 7z ne parvient pas à lire la liste des fichiers."
+        );
+        const entries = listedEntries.map(entry => {
+          const filename = entry?.file?.name || "";
+          const fullPath = String(entry?.path || "") + filename;
+          const normalizedPath = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+?/g, "/");
+          return { path: normalizedPath, filename };
+        }).filter(entry => entry.path && entry.filename);
+        if (!entries.length) throw new Error("Aucun fichier lisible trouvé dans le pack 7z.");
+        const extractedEntries = [];
+        for (let index = 0; index < entries.length; index++) {
+          const entry = entries[index];
+          status.textContent = `Décompression (${index + 1}/${entries.length}) : ${entry.path}`;
+          const extractedFile = await withTimeout(
+            archive.extractSingleFile(entry.path),
+            90000,
+            `Le fichier ne répond pas pendant son extraction : ${entry.path}`
+          );
+          extractedEntries.push({ path: entry.path, blob: extractedFile });
+        }
+        files = extractedEntries;
+      } finally {
+        try { await archive.close?.(); } catch (closeError) { console.warn("Fermeture du moteur 7z :", closeError); }
+      }
       status.textContent = `${files.length} fichier(s) récupéré(s). Vérification du pack…`;
       if (!files.length) throw new Error("Aucun fichier n'a été récupéré par le moteur 7z. Vérifie que l'archive contient bien des fichiers.");
       const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
