@@ -31,15 +31,23 @@ function decryptLuniiBlock(input) {
 
   for (let round = 0; round < rounds; round++) {
     const e = (sum >>> 2) & 3;
-    for (let p = count - 1; p >= 0; p--) {
-      const y = words[(p + 1) % count];
-      const z = words[p];
+    let y = words[0];
+    for (let p = count - 1; p > 0; p--) {
+      const z = words[p - 1];
+      const current = words[p];
       const mix = (
         ((((z >>> 5) ^ (y << 2)) + ((y >>> 3) ^ (z << 4))) ^
         ((sum ^ y) + (key[(p & 3) ^ e] ^ z)))
       ) >>> 0;
-      words[p] = (z - mix) >>> 0;
+      y = words[p] = (current - mix) >>> 0;
     }
+    const z = words[count - 1];
+    const current = words[0];
+    const mix = (
+      ((((z >>> 5) ^ (y << 2)) + ((y >>> 3) ^ (z << 4))) ^
+      ((sum ^ y) + (key[e] ^ z)))
+    ) >>> 0;
+    words[0] = (current - mix) >>> 0;
     sum = (sum - DELTA) >>> 0;
   }
 
