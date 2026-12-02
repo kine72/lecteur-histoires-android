@@ -8,12 +8,12 @@ import "./style.css";
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
 Archive.init({ workerUrl: `${import.meta.env.BASE_URL}libarchive/worker-bundle.js` });
-const MAX_AUDIO_VOLUME = 0.35; // Limitation logicielle, non équivalente à un niveau sonore certifié en dB.
+const MAX_AUDIO_VOLUME = 0.5; // Limitation logicielle, non équivalente à un niveau sonore certifié en dB.
 let db, pack = null, stageMap = new Map(), actionMap = new Map();
 let currentStage = null, currentAction = null, selectedIndex = 0;
 const audio = new Audio();
 audio.volume = MAX_AUDIO_VOLUME;
-let objectUrls = [], installPrompt = null, wakeLock = null;
+let objectUrls = [], libraryObjectUrls = [], installPrompt = null, wakeLock = null;
 const noSleep = new NoSleep();
 let keepAwakeWanted = false;
 
@@ -47,16 +47,20 @@ function listPacks() {
 }
 function renderShell() {
   app.innerHTML = `
-    <header id="library-header"><div class="brand"><b>✦</b><span><small>LECTEUR AUTONOME</small><strong>Mes histoires</strong></span></div><button id="install" hidden>Installer</button></header>
+    <header id="library-header">
+      <div class="brand"><b>✦</b><span><small>LECTEUR AUTONOME</small><strong>Mes histoires</strong></span></div>
+      <div class="header-actions">
+        <label class="add-story">＋ Ajouter une histoire<input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>
+        <button id="install" hidden>Installer</button>
+      </div>
+    </header>
     <main>
       <section id="library">
-        <div class="intro"><small>LA PETITE CONTEUSE DE SECOURS</small><h1>Les histoires<br><i>à portée de main.</i></h1><p>Importez un pack ZIP ou 7z créé avec Atelier d'histoires, ou une archive native Lunii. Les histoires restent sur cet appareil pour une écoute hors connexion.</p></div>
-        <label class="import">＋ Ajouter un pack ZIP ou 7z<input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>
-        <p id="status">Aucun compte, aucun envoi de fichiers.</p>
-        <h2 class="section">MA BIBLIOTHÈQUE</h2><div id="packs"></div>
+        <p id="status">Vos histoires restent sur cet appareil, même hors connexion.</p>
+        <h2 class="section">MA BIBLIOTHÈQUE</h2><div id="packs" class="story-grid"></div>
       </section>
       <section id="player" hidden>
-        <button id="back" class="back">‹ Bibliothèque</button>
+        <div class="player-topbar"><button id="back" class="back">‹ Bibliothèque</button></div>
         <div class="lunii-player">
           <div class="left-controls">
             <div class="arrows"><button id="left" aria-label="Précédent">‹</button><button id="right" aria-label="Suivant">›</button></div>
@@ -75,11 +79,34 @@ function renderShell() {
     <footer id="library-footer" class="foot">Atelier d'histoires (by VB) · Créé le 02/12/2026</footer>`;
 }
 async function refreshLibrary() {
+  libraryObjectUrls.forEach(URL.revokeObjectURL);
+  libraryObjectUrls = [];
   const rows = await listPacks(), el = document.querySelector("#packs");
-  el.innerHTML = rows.length ? rows.map(p => `<article><button data-open="${esc(p.id)}"><b>♫</b><span><strong>${esc(p.title)}</strong><small>Enregistré sur cet appareil</small></span>›</button><button data-delete="${esc(p.id)}" aria-label="Supprimer">×</button></article>`).join("") : '<p class="empty">Aucun pack pour le moment.</p>';
+  if (!rows.length) {
+    el.innerHTML = '<p class="empty">Aucune histoire pour le moment. Ajoutez votre premier pack.</p>';
+    return;
+  }
+  const cards = await Promise.all(rows.map(async p => {
+    let coverUrl = "";
+    if (p.cover instanceof Blob) {
+      coverUrl = URL.createObjectURL(p.cover);
+      libraryObjectUrls.push(coverUrl);
+    }
+    return `<article class="story-card">
+      <button class="story-open" data-open="${esc(p.id)}" aria-label="Lire ${esc(p.title)}">
+        <span class="story-cover">${coverUrl ? `<img src="${coverUrl}" alt="">` : '<span class="cover-fallback">✦</span>'}</span>
+        <span class="story-title">${esc(p.title)}</span>
+      </button>
+      <button class="story-delete" data-delete="${esc(p.id)}" aria-label="Supprimer cette histoire">×</button>
+    </article>`;
+  }));
+  el.innerHTML = cards.join("");
   el.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => loadPack(b.dataset.open)));
   el.querySelectorAll("[data-delete]").forEach(b => b.addEventListener("click", async () => {
-    if (confirm("Supprimer ce pack de l'appareil ?")) { await dbRequest("readwrite", s => s.delete(b.dataset.delete)); refreshLibrary(); }
+    if (confirm("Supprimer cette histoire de l'appareil ?")) {
+      await dbRequest("readwrite", store => store.delete(b.dataset.delete));
+      await refreshLibrary();
+    }
   }));
 }
 function flattenArchive(tree, prefix = "", output = []) {
@@ -93,6 +120,20 @@ function flattenArchive(tree, prefix = "", output = []) {
     else if (value && typeof value === "object") flattenArchive(value, path, output);
   }
   return output;
+}
+async function findCoverBlob(story, zipData, files, archiveType) {
+  const coverName = story.stageNodes.find(stage => stage.type === "cover")?.image;
+  if (archiveType === "zip" && zipData) {
+    const zip = await JSZip.loadAsync(zipData);
+    const candidates = coverName ? [zip.file("assets/" + coverName)] : [];
+    candidates.push(zip.file("thumbnail.png"));
+    for (const candidate of candidates) if (candidate) return candidate.async("blob");
+  }
+  const entries = Array.isArray(files) ? files : [];
+  const wanted = coverName ? ("assets/" + coverName).toLowerCase() : "";
+  const found = (wanted && entries.find(entry => entry.path.toLowerCase().endsWith(wanted))) ||
+    entries.find(entry => /(?:^|\/)thumbnail\.png$/i.test(entry.path));
+  return found?.blob || null;
 }
 function withTimeout(promise, milliseconds, message) {
   let timer;
@@ -215,12 +256,14 @@ async function importPack(file) {
       throw new Error("Structure de pack non reconnue après conversion.");
     }
     const title = story.title || titleFromFile;
+    const cover = await findCoverBlob(story, zipData, files, archiveType);
     const record = {
       id: Date.now() + "-" + title,
       title,
       importedAt: new Date().toISOString(),
       archiveType,
       zip: zipData,
+      cover,
       files: archiveType === "7z" || archiveType === "lunii" ? files : null
     };
     await dbRequest("readwrite", s => s.put(record));
