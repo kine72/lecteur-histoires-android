@@ -87,6 +87,19 @@ function movePackSelection(delta) {
   selectedPackIndex = (selectedPackIndex + delta + availablePacks.length) % availablePacks.length;
   renderPackSelector();
 }
+function setImportStatus(message) {
+  const status = document.querySelector("#status");
+  if (status) status.textContent = message;
+  const ring = document.querySelector("#progress-ring");
+  if (!ring) return;
+  const match = String(message).match(/(?:Décompression 7z|Préparation Lunii|Conversion Lunii)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+  if (match && Number(match[2]) > 0) {
+    ring.classList.remove("indeterminate");
+    ring.style.setProperty("--progress", (Math.min(1, Number(match[1]) / Number(match[2])) * 360) + "deg");
+  } else {
+    ring.classList.add("indeterminate");
+  }
+}
 function normalizeArchivePath(path) {
   return String(path || "").replaceAll("\\", "/").split("/").filter(Boolean).join("/").toLowerCase();
 }
@@ -130,19 +143,19 @@ async function importPack(file) {
   const status = document.querySelector("#status");
   const titleFromFile = file.name.replace(/\.(zip|7z)$/i, "");
   try {
-    status.textContent = "Vérification et décompression du pack…";
+    setImportStatus("Vérification et décompression du pack…");
     let files = [], zipData = null, storyText = "", archiveType = "zip";
     const is7z = /\.7z$/i.test(file.name);
 
     if (is7z) {
-      status.textContent = "Ouverture de l'archive 7z…";
+      setImportStatus("Ouverture de l'archive 7z…");
       const archive = await withTimeout(
         Archive.open(file),
         90000,
         "Le moteur 7z ne répond pas. Vérifie que le pack n'est pas protégé par mot de passe."
       );
       try {
-        status.textContent = "Lecture du contenu du pack 7z…";
+        setImportStatus("Lecture du contenu du pack 7z…");
         const listedEntries = await withTimeout(
           archive.getFilesArray(),
           90000,
@@ -158,14 +171,14 @@ async function importPack(file) {
 
         // Extraction globale en un seul passage : bien plus efficace avec les archives 7z
         // solides, qui peuvent sinon recalculer la décompression pour chaque fichier.
-        status.textContent = "Décompression optimisée de l'archive 7z…";
+        setImportStatus("Décompression optimisée de l'archive 7z…");
         let extractedCount = 0;
         const extractedTree = await withTimeout(
           archive.extractFiles(entry => {
             extractedCount++;
             const currentPath = String(entry?.path || "") + String(entry?.file?.name || "");
-            status.textContent = "Décompression 7z : " + extractedCount + "/" + entries.length +
-              (currentPath ? " · " + currentPath : "");
+            setImportStatus("Décompression 7z : " + extractedCount + "/" + entries.length +
+              (currentPath ? " · " + currentPath : ""));
           }),
           180000,
           "La décompression 7z est trop longue ou le moteur ne répond plus."
@@ -181,7 +194,7 @@ async function importPack(file) {
           storyText = await storySource.blob.text();
           archiveType = "7z";
         } else if (entries.some(entry => normalizeArchivePath(entry.path).split("/").pop() === "ni")) {
-          status.textContent = "Conversion des ressources Lunii…";
+          setImportStatus("Conversion des ressources Lunii…");
           const converted = await convertLuniiArchive(
             entries,
             async entry => {
@@ -193,7 +206,7 @@ async function importPack(file) {
             },
             titleFromFile,
             (current, total, path) => {
-              status.textContent = "Préparation Lunii : " + current + "/" + total + " ressources · " + path;
+              setImportStatus("Préparation Lunii : " + current + "/" + total + " ressources · " + path);
             }
           );
           files = converted.files;
@@ -220,7 +233,7 @@ async function importPack(file) {
         if (!entries.some(entry => /(?:^|\/)ni$/i.test(entry.path))) {
           throw new Error("Le fichier story.json est absent et aucun index Lunii (ni) n'a été trouvé.");
         }
-        status.textContent = "Archive Lunii détectée. Lecture des index…";
+        setImportStatus("Archive Lunii détectée. Lecture des index…");
         const converted = await convertLuniiArchive(
           entries,
           async entry => {
@@ -229,7 +242,7 @@ async function importPack(file) {
           },
           titleFromFile,
           (current, total, path) => {
-            status.textContent = "Conversion Lunii : " + current + "/" + total + " ressources · " + path;
+            setImportStatus("Conversion Lunii : " + current + "/" + total + " ressources · " + path);
           }
         );
         files = converted.files;
@@ -254,12 +267,12 @@ async function importPack(file) {
       files: archiveType === "7z" || archiveType === "lunii" ? files : null
     };
     await dbRequest("readwrite", s => s.put(record));
-    status.textContent = "« " + title + " » ajouté.";
+    setImportStatus("« " + title + " » ajouté.");
     selectedPackIndex = 0;
     await renderPackSelector();
   } catch (error) {
     console.error(error);
-    status.textContent = "Import impossible : " + (error.message || "archive invalide");
+    setImportStatus("Import impossible : " + (error.message || "archive invalide"));
   } finally {
     document.querySelector("#add-story")?.classList.remove("is-importing");
     document.querySelector("#progress-ring")?.classList.remove("indeterminate");
