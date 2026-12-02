@@ -55,7 +55,7 @@ function renderShell() {
     '<div class="device"><div class="screen"><div id="view"></div></div></div>' +
     '<div class="right-controls"><button id="home" aria-label="Accueil"><span>⌂</span><small>Accueil</small></button><button id="play" aria-label="Pause"><span>Ⅱ</span><small>Pause</small></button><button id="ok" class="ok"><span>OK</span><small>Valider</small></button></div>' +
     '</div><p id="playing"></p><p id="rotate-hint">Tournez votre appareil en mode paysage pour profiter du lecteur.</p></section><p id="status" role="status" aria-live="polite"></p></main>' +
-    '<footer id="library-footer" class="foot">Atelier d\\'histoires (by VB) · Créé le 02/12/2026</footer>';
+    '<footer id="library-footer" class="foot">Atelier d\'histoires (by VB) · Créé le 02/12/2026</footer>';
 }
 async function renderPackSelector() {
   const rows = await listPacks();
@@ -66,7 +66,7 @@ async function renderPackSelector() {
   document.querySelector("#playing").textContent = "";
   audio.pause(); audio.removeAttribute("src"); audio.load();
   if (!rows.length) {
-    view.innerHTML = '<div class="art art-empty" aria-hidden="true">✦</div><small>BIENVENUE</small><h2>Ajoute une histoire</h2><p class="device-hint">Appuie sur « Ajouter une histoire » en haut de l\\'écran</p>';
+    view.innerHTML = '<div class="art art-empty" aria-hidden="true">✦</div><small>BIENVENUE</small><h2>Ajoute une histoire</h2><p class="device-hint">Appuie sur « Ajouter une histoire » en haut de l\'écran</p>';
     document.querySelector("#left").disabled = true;
     document.querySelector("#right").disabled = true;
     document.querySelector("#ok").disabled = true;
