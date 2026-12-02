@@ -127,18 +127,35 @@ async function importPack(file) {
           "Le moteur 7z ne parvient pas à lire la liste des fichiers."
         );
         const entries = listedEntries.map(entry => {
-          const filename = entry?.file?.name || "";
+          const compressedFile = entry?.file;
+          const filename = String(compressedFile?.name || "").trim();
           const fullPath = String(entry?.path || "") + filename;
           const normalizedPath = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+/g, "/");
-          return { path: normalizedPath, filename, compressedFile: entry?.file };
-        }).filter(entry => entry.path && entry.filename);
-        if (!entries.length) throw new Error("Aucun fichier lisible trouvé dans le pack 7z.");
+          return { path: normalizedPath, filename, compressedFile };
+        }).filter(entry => entry.path && entry.filename && typeof entry.compressedFile?.extract === "function");
+        if (!entries.length) throw new Error("Aucun fichier exploitable trouvé dans le pack 7z.");
+
+        // Vérifier l'existence de story.json AVANT de décompresser tous les médias.
+        // Cela évite d'attendre plusieurs minutes pour finalement découvrir un mauvais format.
+        const storySource = entries.find(entry => entry.filename.toLowerCase() === "story.json");
+        if (!storySource) {
+          const names = entries.slice(0, 25).map(entry => entry.path).join(", ");
+          throw new Error(`Aucun story.json dans le contenu du 7z. Fichiers listés : ${names || "aucun"}`);
+        }
+
         const extractedEntries = [];
+        const storyBlob = await withTimeout(
+          storySource.compressedFile.extract(),
+          90000,
+          "Le fichier story.json ne répond pas pendant son extraction."
+        );
+        extractedEntries.push({ path: storySource.path, blob: storyBlob });
+        status.textContent = `Fichier principal trouvé : ${storySource.path}. Décompression des médias…`;
+
         for (let index = 0; index < entries.length; index++) {
           const entry = entries[index];
+          if (entry === storySource) continue;
           status.textContent = `Décompression (${index + 1}/${entries.length}) : ${entry.path}`;
-          // Utiliser la méthode portée par le fichier compressé : elle conserve
-          // le chemin exact interne à l'archive, y compris les dossiers imbriqués.
           const extractedFile = await withTimeout(
             entry.compressedFile.extract(),
             90000,
