@@ -129,7 +129,7 @@ async function importPack(file) {
         const entries = listedEntries.map(entry => {
           const filename = entry?.file?.name || "";
           const fullPath = String(entry?.path || "") + filename;
-          const normalizedPath = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+?/g, "/");
+          const normalizedPath = fullPath.replace(/\\/g, "/").replace(/^\/+/, "").replace(/\/+/g, "/");
           return { path: normalizedPath, filename };
         }).filter(entry => entry.path && entry.filename);
         if (!entries.length) throw new Error("Aucun fichier lisible trouvé dans le pack 7z.");
