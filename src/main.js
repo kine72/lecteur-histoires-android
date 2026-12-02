@@ -137,8 +137,10 @@ async function importPack(file) {
         for (let index = 0; index < entries.length; index++) {
           const entry = entries[index];
           status.textContent = `Décompression (${index + 1}/${entries.length}) : ${entry.path}`;
+          // Utiliser la méthode portée par le fichier compressé : elle conserve
+          // le chemin exact interne à l'archive, y compris les dossiers imbriqués.
           const extractedFile = await withTimeout(
-            archive.extractSingleFile(entry.path),
+            entry.file.extract(),
             90000,
             `Le fichier ne répond pas pendant son extraction : ${entry.path}`
           );
@@ -150,8 +152,15 @@ async function importPack(file) {
       }
       status.textContent = `${files.length} fichier(s) récupéré(s). Vérification du pack…`;
       if (!files.length) throw new Error("Aucun fichier n'a été récupéré par le moteur 7z. Vérifie que l'archive contient bien des fichiers.");
-      const storyEntry = files.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
-      if (!storyEntry) throw new Error("Le fichier story.json est absent de cette archive.");
+      const storyEntry = files.find(entry => {
+        const pathName = String(entry.path || "").replace(/\\/g, "/").split("/").pop().trim().toLowerCase();
+        const fileName = String(entry.blob?.name || "").trim().toLowerCase();
+        return pathName === "story.json" || fileName === "story.json";
+      });
+      if (!storyEntry) {
+        const names = files.map(entry => entry.path || entry.blob?.name || "(nom inconnu)").slice(0, 12).join(", ");
+        throw new Error(`Le fichier story.json est absent de cette archive. Fichiers détectés : ${names || "aucun nom lisible"}`);
+      }
       storyText = await storyEntry.blob.text();
     } else {
       const zip = await JSZip.loadAsync(file);
