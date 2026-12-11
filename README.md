@@ -13,6 +13,10 @@ PWA installable sur Android, complémentaire à [Atelier d'histoires](https://gi
 - Manifest PWA et service worker pour installation et cache de l'application.
 - Aucune création de compte et aucun envoi des packs vers un serveur.
 
+## Espace parents
+Appui long de 3 secondes sur l'écran central : luminosité (voile d'assombrissement), volume maximal, ajout et suppression de packs, espace utilisé.
+Un pack réimporté (même identifiant, écrit par l'éditeur) remplace l'ancien au lieu de créer un doublon.
+
 ## À valider
 - Tester les parcours sur plusieurs vrais ZIP issus de l'éditeur.
 - Vérifier les transitions et la reprise de lecture.

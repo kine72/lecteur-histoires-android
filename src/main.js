@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { initParents, ensurePersistentStorage, getMaxVolume } from "./parents.js";
 import { Archive } from "libarchive.js";
 import NoSleep from "nosleep.js";
 import { convertLuniiArchive } from "./lunii.js";
@@ -8,12 +9,11 @@ import "./style.css";
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
 Archive.init({ workerUrl: `${import.meta.env.BASE_URL}libarchive/worker-bundle.js` });
-const MAX_AUDIO_VOLUME = 0.5; // Limitation logicielle, non équivalente à un niveau sonore certifié en dB.
 let db, pack = null, stageMap = new Map(), actionMap = new Map();
 let availablePacks = [], selectedPackIndex = 0;
 let currentStage = null, currentAction = null, selectedIndex = 0;
 const audio = new Audio();
-audio.volume = MAX_AUDIO_VOLUME;
+audio.volume = getMaxVolume(); // Limitation logicielle, relative au volume du téléphone.
 let objectUrls = [], libraryObjectUrls = [], installPrompt = null, wakeLock = null;
 const noSleep = new NoSleep();
 let keepAwakeWanted = false;
@@ -81,6 +81,14 @@ async function renderPackSelector() {
   view.innerHTML = (coverUrl ? '<div class="art" id="selector-art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>') +
     '<small>CHOISIS TON HISTOIRE · ' + (selectedPackIndex + 1) + ' / ' + rows.length + '</small><h2>' + esc(selected.title) + '</h2><p class="device-hint">‹  › pour choisir · OK pour écouter</p>';
   if (coverUrl) document.querySelector("#selector-art").style.backgroundImage = 'url("' + coverUrl + '")';
+}
+async function deleteSelectedPack() {
+  const selected = availablePacks[selectedPackIndex];
+  if (!selected) return;
+  await dbRequest("readwrite", s => s.delete(selected.id));
+  selectedPackIndex = Math.max(0, selectedPackIndex - 1);
+  await renderPackSelector();
+  setImportStatus("« " + selected.title + " » supprimé.");
 }
 function movePackSelection(delta) {
   if (!availablePacks.length) return;
@@ -257,9 +265,15 @@ async function importPack(file) {
     }
     const title = story.title || titleFromFile;
     const cover = await findCoverBlob(story, zipData, files, archiveType);
+    // Identifiant stable écrit par l'éditeur sur la couverture : un pack réimporté remplace l'ancien.
+    const packKey = story.stageNodes.find(stage => stage.type === "cover")?.uuid || null;
+    const existing = (await listPacks()).find(row =>
+      (packKey && row.packKey === packKey) || (!row.packKey && row.title === title));
     const record = {
-      id: Date.now() + "-" + title,
+      id: existing?.id || Date.now() + "-" + title,
       title,
+      packKey,
+      version: Number(story.version) || 1,
       importedAt: new Date().toISOString(),
       archiveType,
       zip: zipData,
@@ -267,8 +281,10 @@ async function importPack(file) {
       files: archiveType === "7z" || archiveType === "lunii" ? files : null
     };
     await dbRequest("readwrite", s => s.put(record));
-    setImportStatus("« " + title + " » ajouté.");
-    selectedPackIndex = 0;
+    const persisted = await ensurePersistentStorage();
+    setImportStatus("« " + title + " » " + (existing ? "mis à jour (version " + record.version + ")." : "ajouté.") +
+      (persisted ? "" : " Garde le fichier sur le téléphone : il pourrait être effacé si la mémoire est pleine."));
+    selectedPackIndex = Math.max(0, (await listPacks()).findIndex(row => row.id === record.id));
     await renderPackSelector();
   } catch (error) {
     console.error(error);
@@ -385,7 +401,7 @@ async function showStage(uuid, promptAudio = null) {
     const url = await getAssetUrl(stage.image);
     if (url && currentStage === stage) document.querySelector("#art").style.backgroundImage = `url("${url}")`;
   }
-  audio.pause(); audio.removeAttribute("src"); audio.load(); audio.volume = MAX_AUDIO_VOLUME;
+  audio.pause(); audio.removeAttribute("src"); audio.load(); audio.volume = getMaxVolume();
   const playStageAudio = async () => {
     if (!stage.audio || currentStage !== stage) return;
     const url = await getAssetUrl(stage.audio);
@@ -492,6 +508,13 @@ async function startApplication() {
     try {
       db = await openDatabase();
       await renderPackSelector();
+      if (availablePacks.length) ensurePersistentStorage();
+      initParents({
+        getSelectedPack: () => (pack ? null : availablePacks[selectedPackIndex] || null),
+        deleteSelectedPack,
+        addPack: () => document.querySelector("#file").click(),
+        onVolumeChange: volume => { audio.volume = volume; }
+      });
     } catch (error) {
       console.error("Initialisation de la bibliothèque impossible", error);
       const status = document.querySelector("#status");
