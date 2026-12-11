@@ -1,7 +1,6 @@
 import JSZip from "jszip";
 import { Archive } from "libarchive.js";
 import NoSleep from "nosleep.js";
-import { convertLuniiArchive } from "./lunii.js";
 import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 
@@ -50,7 +49,7 @@ function renderShell() {
   app.innerHTML = '<header id="library-header">' +
     '<label class="add-story" id="add-story"><span class="add-symbol">＋</span><span>AJOUTER UNE HISTOIRE</span><span class="progress-ring" id="progress-ring" aria-hidden="true"></span><input id="file" type="file" accept=".zip,.7z,application/zip,application/x-7z-compressed"></label>' +
     '<button id="install" hidden>Installer</button></header>' +
-    '<main><section id="player"><div class="lunii-player">' +
+    '<main><section id="player"><div class="box-player">' +
     '<div class="left-controls"><div class="arrows"><button id="left" aria-label="Précédent">‹</button><button id="right" aria-label="Suivant">›</button></div></div>' +
     '<div class="device"><div class="screen"><div id="view"></div></div></div>' +
     '<div class="right-controls"><button id="home" aria-label="Accueil"><span>⌂</span><small>Accueil</small></button><button id="play" aria-label="Pause"><span>Ⅱ</span><small>Pause</small></button><button id="ok" class="ok"><span>OK</span><small>Valider</small></button></div>' +
@@ -92,16 +91,13 @@ function setImportStatus(message) {
   if (status) status.textContent = message;
   const ring = document.querySelector("#progress-ring");
   if (!ring) return;
-  const match = String(message).match(/(?:Décompression 7z|Préparation Lunii|Conversion Lunii)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
+  const match = String(message).match(/(?:Décompression 7z)\s*:\s*(\d+)\s*\/\s*(\d+)/i);
   if (match && Number(match[2]) > 0) {
     ring.classList.remove("indeterminate");
     ring.style.setProperty("--progress", (Math.min(1, Number(match[1]) / Number(match[2])) * 360) + "deg");
   } else {
     ring.classList.add("indeterminate");
   }
-}
-function normalizeArchivePath(path) {
-  return String(path || "").replaceAll("\\", "/").split("/").filter(Boolean).join("/").toLowerCase();
 }
 function flattenArchive(tree, prefix = "", output = []) {
   for (const [name, value] of Object.entries(tree || {})) {
@@ -186,35 +182,13 @@ async function importPack(file) {
         const extractedEntries = flattenArchive(extractedTree);
         if (!extractedEntries.length) throw new Error("Aucun fichier n'a pu être extrait de cette archive 7z.");
         files = extractedEntries;
-        const extractedByPath = new Map(extractedEntries.map(entry => [
-          normalizeArchivePath(entry.path), entry.blob
-        ]));
         const storySource = extractedEntries.find(entry => entry.path.split("/").pop().toLowerCase() === "story.json");
         if (storySource) {
           storyText = await storySource.blob.text();
           archiveType = "7z";
-        } else if (entries.some(entry => normalizeArchivePath(entry.path).split("/").pop() === "ni")) {
-          setImportStatus("Conversion des ressources Lunii…");
-          const converted = await convertLuniiArchive(
-            entries,
-            async entry => {
-              if (!entry) throw new Error("Fichier absent de l'archive Lunii.");
-              const normalized = normalizeArchivePath(entry.path);
-              const blob = extractedByPath.get(normalized);
-              if (!blob) throw new Error("Fichier extrait introuvable : " + entry.path);
-              return new Uint8Array(await blob.arrayBuffer());
-            },
-            titleFromFile,
-            (current, total, path) => {
-              setImportStatus("Préparation Lunii : " + current + "/" + total + " ressources · " + path);
-            }
-          );
-          files = converted.files;
-          storyText = JSON.stringify(converted.story);
-          archiveType = "lunii";
         } else {
           const names = entries.slice(0, 20).map(entry => entry.path).join(", ");
-          throw new Error("Format 7z non reconnu. Aucun story.json ni index Lunii. Fichiers : " + (names || "aucun"));
+          throw new Error("Format 7z non reconnu : aucun story.json. Fichiers : " + (names || "aucun"));
         }
       } finally {
         try { await archive.close?.(); } catch (closeError) { console.warn("Fermeture du moteur 7z :", closeError); }
@@ -227,27 +201,7 @@ async function importPack(file) {
         zipData = await file.arrayBuffer();
         archiveType = "zip";
       } else {
-        const entries = Object.values(zip.files)
-          .filter(entry => !entry.dir)
-          .map(entry => ({ path: entry.name, file: entry }));
-        if (!entries.some(entry => /(?:^|\/)ni$/i.test(entry.path))) {
-          throw new Error("Le fichier story.json est absent et aucun index Lunii (ni) n'a été trouvé.");
-        }
-        setImportStatus("Archive Lunii détectée. Lecture des index…");
-        const converted = await convertLuniiArchive(
-          entries,
-          async entry => {
-            if (!entry) throw new Error("Fichier absent de l'archive Lunii.");
-            return entry.file.async("uint8array");
-          },
-          titleFromFile,
-          (current, total, path) => {
-            setImportStatus("Conversion Lunii : " + current + "/" + total + " ressources · " + path);
-          }
-        );
-        files = converted.files;
-        storyText = JSON.stringify(converted.story);
-        archiveType = "lunii";
+        throw new Error("Le fichier story.json est absent : ce n'est pas un pack exporté par Atelier d'histoires.");
       }
     }
 
@@ -264,7 +218,7 @@ async function importPack(file) {
       archiveType,
       zip: zipData,
       cover,
-      files: archiveType === "7z" || archiveType === "lunii" ? files : null
+      files: archiveType === "7z" ? files : null
     };
     await dbRequest("readwrite", s => s.put(record));
     setImportStatus("« " + title + " » ajouté.");
@@ -335,7 +289,7 @@ async function loadPack(id) {
     const record = (await listPacks()).find(p => p.id === id);
     if (!record) throw new Error("Ce pack n'existe plus dans la bibliothèque.");
     let zip = null, files = new Map();
-    if ((record.archiveType === "7z" || record.archiveType === "lunii") && Array.isArray(record.files)) {
+    if (Array.isArray(record.files)) {
       files = new Map(record.files.map(entry => [entry.path, entry.blob]));
     } else {
       zip = await JSZip.loadAsync(record.zip);

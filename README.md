@@ -19,4 +19,4 @@ PWA installable sur Android, complémentaire à [Atelier d'histoires](https://gi
 - Tester l'installation et le mode avion sur Android.
 - Ajouter ensuite reprise de lecture, gestion du volume, verrouillage écran et tests automatisés.
 
-Le lecteur vise le format de pack actuellement généré par Atelier d'histoires. Il ne prétend pas reproduire le firmware de la Lunii ni garantir la compatibilité avec tous les exports tiers.
+Le lecteur vise le format de pack actuellement généré par Atelier d'histoires. Il ne lit pas les packs commerciaux et ne garantit pas la compatibilité avec tous les exports tiers.
