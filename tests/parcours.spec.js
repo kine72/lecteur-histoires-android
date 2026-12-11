@@ -8,7 +8,7 @@ const title = page => page.locator("#view h2");
 // En cas d'échec, montrer ce que l'appli affiche (message d'erreur de démarrage compris).
 test.afterEach(async ({ page }, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) {
-    console.log("[" + testInfo.project.name + "] écran :", (await page.locator("#app").innerText().catch(() => "?")).slice(0, 600));
+    console.log("[" + testInfo.project.name + "] écran :", (await page.locator("#app").innerText().catch(() => "?")).slice(0, 1500));
   }
 });
 

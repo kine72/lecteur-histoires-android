@@ -32,7 +32,7 @@
       }, true);
       window.addEventListener("unhandledrejection", function (event) {
         var reason = event.reason;
-        showError("Erreur JavaScript", reason && (reason.stack || reason.message) || reason);
+        showError("Erreur JavaScript", reason && ((reason.name || "Erreur") + " : " + (reason.message || "") + "\n" + (reason.stack || "")) || reason);
       });
       window.__lecteurBootTimer = setTimeout(function () {
         showError("Le lecteur ne démarre pas", "Le code principal n’a pas confirmé son démarrage après 12 secondes. Vérifier le chargement du fichier JavaScript et les éventuelles erreurs de compatibilité.");
