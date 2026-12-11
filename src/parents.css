@@ -1,0 +1,19 @@
+/* Voile d'assombrissement réglable depuis l'espace parents. */
+#dimmer{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;z-index:50;transition:opacity .2s}
+.screen{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+/* Espace parents */
+#parents{width:min(92vw,460px);max-height:90dvh;overflow:auto;background:#141414;color:#f4f4f5;border:1px solid #333;border-radius:18px;padding:22px;z-index:60}
+#parents::backdrop{background:#000c}
+#parents h1{font-size:19px;margin:0 0 16px}
+.parents-row{display:grid;gap:8px;font-size:14px;font-weight:650;margin:0 0 16px}
+.parents-row input{width:100%;min-height:44px;accent-color:#f4f4f5}
+.parents-scale{display:flex;justify-content:space-between;font-size:11px;font-weight:500;color:#a1a1aa}
+.parents-note{font-size:12px;line-height:1.5;color:#a1a1aa;margin:0 0 14px}
+.parents-pack p{font-size:13px;margin:4px 0 10px}
+#parents button{min-height:44px;padding:10px 16px;border-radius:999px;border:1px solid #555;background:transparent;color:#fff;font-weight:700;font-size:13px}
+#parents .parents-delete{border-color:#a33;color:#f99;margin-bottom:14px}
+#parents .parents-delete.armed{background:#a33;color:#fff}
+.parents-actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+#parents #parents-close{background:#f4f4f5;color:#111;border-color:#f4f4f5}
+#parents button:focus-visible,#parents input:focus-visible{outline:2px solid #fff;outline-offset:2px}

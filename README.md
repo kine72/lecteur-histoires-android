@@ -18,6 +18,9 @@ PWA installable sur Android, complémentaire à [Atelier d'histoires](https://gi
 - Maison remonte d'un cran (histoire → menu, sous-menu → menu parent, menu principal → choix des packs).
 - OK est inactif pendant l'histoire ; l'image s'affiche en noir et blanc (celle du titre pendant l'histoire).
 - Mise en veille après 2 minutes sans son ni appui : écran noir, le téléphone peut s'éteindre.
+## Espace parents
+Appui long de 3 secondes sur l'écran central : luminosité (voile d'assombrissement), volume maximal, ajout et suppression de packs, espace utilisé.
+Un pack réimporté (même identifiant, écrit par l'éditeur) remplace l'ancien au lieu de créer un doublon.
 
 ## À valider
 - Tester les parcours sur plusieurs vrais ZIP issus de l'éditeur.
@@ -25,4 +28,4 @@ PWA installable sur Android, complémentaire à [Atelier d'histoires](https://gi
 - Tester l'installation et le mode avion sur Android.
 - Ajouter ensuite reprise de lecture, gestion du volume, verrouillage écran et tests automatisés.
 
-Le lecteur vise le format de pack actuellement généré par Atelier d'histoires. Il ne prétend pas reproduire le firmware de la Lunii ni garantir la compatibilité avec tous les exports tiers.
+Le lecteur vise le format de pack actuellement généré par Atelier d'histoires. Il ne lit pas les packs commerciaux et ne garantit pas la compatibilité avec tous les exports tiers.
