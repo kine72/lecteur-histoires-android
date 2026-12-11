@@ -5,6 +5,13 @@ import { fileURLToPath } from "node:url";
 const fixture = name => fileURLToPath(new URL("./fixtures/" + name, import.meta.url));
 const title = page => page.locator("#view h2");
 
+// En cas d'échec, montrer ce que l'appli affiche (message d'erreur de démarrage compris).
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) {
+    console.log("[" + testInfo.project.name + "] écran :", (await page.locator("#app").innerText().catch(() => "?")).slice(0, 1500));
+  }
+});
+
 test("importe un pack de l'éditeur et navigue jusqu'à une histoire de sous-menu", async ({ page }) => {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));

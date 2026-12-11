@@ -8,6 +8,10 @@ export default defineConfig({
     includeAssets: [
       "icons/icon-192.svg",
       "icons/icon-512.svg",
+      "icons/icon-192.png",
+      "icons/icon-512.png",
+      "icons/icon-maskable-512.png",
+      "icons/apple-touch-icon.png",
       "libarchive/worker-bundle.js",
       "libarchive/wasm-gen/libarchive.wasm"
     ],
@@ -18,11 +22,14 @@ export default defineConfig({
       display: "fullscreen", orientation: "landscape", start_url: "./", scope: "./",
       icons: [
         { src: "icons/icon-192.svg", sizes: "192x192", type: "image/svg+xml", purpose: "any" },
-        { src: "icons/icon-512.svg", sizes: "512x512", type: "image/svg+xml", purpose: "any" }
+        { src: "icons/icon-512.svg", sizes: "512x512", type: "image/svg+xml", purpose: "any" },
+        { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+        { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+        { src: "icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
       ]
     },
     workbox: {
-      globPatterns: ["**/*.{js,css,html,svg,webmanifest,wasm}"],
+      globPatterns: ["**/*.{js,css,html,svg,png,webmanifest,wasm}"],
       navigateFallback: "index.html"
     }
   })]
