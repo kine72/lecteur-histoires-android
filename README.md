@@ -13,6 +13,12 @@ PWA installable sur Android, complémentaire à [Atelier d'histoires](https://gi
 - Manifest PWA et service worker pour installation et cache de l'application.
 - Aucune création de compte et aucun envoi des packs vers un serveur.
 
+## Comme la boîte
+- Le choix des packs annonce le titre à voix haute ; OK ouvre directement le menu du pack.
+- Maison remonte d'un cran (histoire → menu, sous-menu → menu parent, menu principal → choix des packs).
+- OK est inactif pendant l'histoire ; l'image s'affiche en noir et blanc (celle du titre pendant l'histoire).
+- Mise en veille après 2 minutes sans son ni appui : écran noir, le téléphone peut s'éteindre.
+
 ## À valider
 - Tester les parcours sur plusieurs vrais ZIP issus de l'éditeur.
 - Vérifier les transitions et la reprise de lecture.

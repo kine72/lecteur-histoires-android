@@ -1,0 +1,7 @@
+/* Comme la boîte : image en noir et blanc sur l'écran central. */
+.screen .art{filter:grayscale(1) contrast(1.05)}
+
+/* Mise en veille */
+#veille{position:fixed;inset:0;z-index:70;background:#000;display:flex;align-items:flex-end;justify-content:center;padding-bottom:6vh}
+#veille[hidden]{display:none}
+#veille span{color:#333;font-size:12px;letter-spacing:.5px}
