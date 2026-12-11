@@ -75,7 +75,7 @@ export function initParents({ getSelectedPack, deleteSelectedPack, addPack, onVo
     '<h1 id="parents-title">Espace parents</h1>' +
     '<label class="parents-row">Luminosité de l\'écran<input id="parents-dim" type="range" min="0" max="0.7" step="0.05"><span class="parents-scale"><span>Normale</span><span>Très sombre</span></span></label>' +
     '<label class="parents-row">Volume maximal<input id="parents-volume" type="range" min="0.1" max="0.6" step="0.05"><span class="parents-scale"><span>Très bas</span><span id="parents-volume-value"></span></span></label>' +
-    '<p class="parents-note">Règle aussi le volume et la luminosité du téléphone, et épingle l\'appli (« Épinglage d\'application » dans les réglages de sécurité d\'Android) pour que l\'enfant ne puisse pas en sortir.</p>' +
+    '<p class="parents-note">Règle aussi le volume et la luminosité du téléphone, et épingle l\'appli (« Épinglage d\'application » dans les réglages de sécurité d\'Android) pour que l\'enfant ne puisse pas en sortir. Sur iPhone : « Accès guidé » (Réglages › Accessibilité) fait la même chose et peut bloquer les boutons de volume.</p>' +
     '<div class="parents-pack" id="parents-pack"></div>' +
     '<p class="parents-note" id="parents-storage"></p>' +
     '<div class="parents-actions"><button type="button" id="parents-add">Ajouter une histoire</button><button value="close" id="parents-close">Fermer</button></div>' +

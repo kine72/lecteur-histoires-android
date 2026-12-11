@@ -6,6 +6,7 @@ import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 import "./boite.css";
 import { initVeille } from "./veille.js";
+import { initIOS, setVolumeCap } from "./ios.js";
 
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
@@ -536,6 +537,8 @@ async function startApplication() {
       artwork: document.querySelector("#art, #selector-art")?.style.backgroundImage.match(/url\("(.+)"\)/)?.[1]
     }));
     renderShell();
+    app.removeAttribute("style"); // styles du message de démarrage, sinon marges claires autour du lecteur
+    initIOS(audio, getMaxVolume);
     window.__lecteurBootOk?.();
     bind();
     initVeille(audio, () => {
@@ -551,7 +554,7 @@ async function startApplication() {
         getSelectedPack: () => (pack ? null : availablePacks[selectedPackIndex] || null),
         deleteSelectedPack,
         addPack: () => document.querySelector("#file").click(),
-        onVolumeChange: volume => { audio.volume = volume; }
+        onVolumeChange: volume => { audio.volume = volume; setVolumeCap(volume); }
       });
     } catch (error) {
       console.error("Initialisation de la bibliothèque impossible", error);
