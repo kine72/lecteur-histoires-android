@@ -139,3 +139,8 @@ main{max-width:1080px;padding:12px 20px 20px}
   main{padding:6px 12px 14px}
   #player{min-height:calc(100dvh - 112px);padding:0 8px 8px}
 }
+
+/* Accessibilité et confort (lot 3) */
+#player button:focus-visible,.add-story:focus-within{outline:3px solid #fff;outline-offset:3px}
+#player:fullscreen{padding-top:max(2vh,env(safe-area-inset-top,0px));padding-bottom:max(2vh,env(safe-area-inset-bottom,0px));padding-left:max(3vw,env(safe-area-inset-left,0px));padding-right:max(3vw,env(safe-area-inset-right,0px))}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
