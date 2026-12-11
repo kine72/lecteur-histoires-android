@@ -143,6 +143,7 @@ async function importPack(file) {
   const status = document.querySelector("#status");
   const titleFromFile = file.name.replace(/\.(zip|7z)$/i, "");
   try {
+    document.querySelector("#add-story")?.classList.add("is-importing");
     setImportStatus("Vérification et décompression du pack…");
     let files = [], zipData = null, storyText = "", archiveType = "zip";
     const is7z = /\.7z$/i.test(file.name);
@@ -392,6 +393,8 @@ async function showStage(uuid, promptAudio = null) {
     if (url && currentStage === stage) {
       audio.src = url;
       audio.play().catch(() => { document.querySelector("#playing").textContent = "Touchez Lecture pour démarrer le son."; });
+    } else if (!url && currentStage === stage) {
+      document.querySelector("#playing").textContent = "Son introuvable dans ce pack : appuie sur Maison pour revenir.";
     }
   };
   if (promptAudio) {
@@ -450,7 +453,8 @@ function updatePlayButton() {
   const button = document.querySelector("#play");
   if (!button) return;
   const paused = audio.paused;
-  button.innerHTML = paused ? "<span>▶</span><small>Lecture</small>" : "<span>Ⅱ</span><small>Pause</small>";
+  button.innerHTML = paused ? '<span aria-hidden="true">▶</span><small>Lecture</small>' : '<span aria-hidden="true">Ⅱ</span><small>Pause</small>';
+  button.setAttribute("aria-label", paused ? "Lecture" : "Pause");
 }
 function bind() {
   document.querySelector("#file").addEventListener("change", e => importPack(e.target.files?.[0]));
@@ -477,6 +481,8 @@ function bind() {
   });
   window.addEventListener("keydown", e => {
     if (document.querySelector("#player").hidden) return;
+    // Entrée ou Espace sur un bouton déclenche déjà son clic : ne pas agir deux fois.
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("button, input, label, dialog")) return;
     if (e.key === "ArrowLeft") { if (pack) moveSelection(-1); else movePackSelection(-1); }
     if (e.key === "ArrowRight") { if (pack) moveSelection(1); else movePackSelection(1); }
     if (e.key === "Enter" || e.key === " ") { if (pack) activate(); else if (availablePacks[selectedPackIndex]) loadPack(availablePacks[selectedPackIndex].id); }
@@ -486,6 +492,11 @@ function bind() {
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; document.querySelector("#install").hidden = false; });
 async function startApplication() {
   try {
+    initMediaSession(audio, () => ({
+      title: currentStage?.name || availablePacks[selectedPackIndex]?.title,
+      album: pack?.story?.title || "",
+      artwork: document.querySelector("#art, #selector-art")?.style.backgroundImage.match(/url\("(.+)"\)/)?.[1]
+    }));
     renderShell();
     window.__lecteurBootOk?.();
     bind();
@@ -515,3 +526,4 @@ if (document.readyState === "loading") {
 } else {
   startApplication();
 }
+import { initMediaSession } from "./media.js";

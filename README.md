@@ -3,7 +3,9 @@
 PWA installable sur Android, complémentaire à [Atelier d'histoires](https://github.com/kine72/boite-a-histoires).
 
 ## Développement
-`npm install` puis `npm run dev`. Build de production : `npm run build`.
+`npm ci` puis `npm run dev`. Build de production : `npm run build`.
+
+Tests : `npx playwright install chromium` une fois, puis `npm test`. Ils importent `tests/fixtures/pack-editeur.zip` (même format que l'export de l'éditeur) et rejouent un parcours avec sous-menu. Ils tournent aussi sur GitHub à chaque PR.
 
 ## Socle v0.1
 - Import des archives ZIP exportées par Atelier d'histoires.
