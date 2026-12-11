@@ -4,6 +4,8 @@ import { Archive } from "libarchive.js";
 import NoSleep from "nosleep.js";
 import { registerSW } from "virtual:pwa-register";
 import "./style.css";
+import "./boite.css";
+import { initVeille } from "./veille.js";
 
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
@@ -56,7 +58,37 @@ function renderShell() {
     '</div><p id="playing"></p><p id="rotate-hint">Tournez votre appareil en mode paysage pour profiter du lecteur.</p></section><p id="status" role="status" aria-live="polite"></p></main>' +
     '<footer id="library-footer" class="foot">Atelier d\'histoires (by VB) · Créé le 02/12/2026</footer>';
 }
-async function renderPackSelector() {
+// Son du titre du pack (couverture), mis en cache dans l'enregistrement après la première lecture.
+async function getPackTitleAudio(record) {
+  if (record.titleAudio instanceof Blob) return record.titleAudio;
+  try {
+    let zip = null, files = null;
+    if (Array.isArray(record.files)) files = new Map(record.files.map(entry => [entry.path, entry.blob]));
+    else if (record.zip) zip = await JSZip.loadAsync(record.zip);
+    else return null;
+    const storyEntry = zip ? zip.file(/(^|\/)story\.json$/i)[0]
+      : [...files.entries()].find(([path]) => path.split("/").pop().toLowerCase() === "story.json")?.[1];
+    if (!storyEntry) return null;
+    const story = JSON.parse(zip ? await storyEntry.async("text") : await storyEntry.text());
+    const name = story.stageNodes?.find(stage => stage.type === "cover")?.audio;
+    if (!name) return null;
+    let blob = null;
+    if (zip) {
+      const file = zip.file("assets/" + name);
+      if (file) blob = new Blob([await file.async("arraybuffer")], { type: "audio/mpeg" });
+    } else {
+      blob = [...files.entries()].find(([path]) => path.toLowerCase().endsWith(("assets/" + name).toLowerCase()))?.[1] || null;
+    }
+    if (blob) { record.titleAudio = blob; dbRequest("readwrite", s => s.put(record)).catch(() => {}); }
+    return blob;
+  } catch (error) {
+    console.warn("Son du titre du pack illisible", error);
+    return null;
+  }
+}
+let selectorToken = 0;
+async function renderPackSelector(announce = false) {
+  const token = ++selectorToken;
   const rows = await listPacks();
   availablePacks = rows;
   if (selectedPackIndex >= rows.length) selectedPackIndex = Math.max(0, rows.length - 1);
@@ -80,6 +112,15 @@ async function renderPackSelector() {
   view.innerHTML = (coverUrl ? '<div class="art" id="selector-art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>') +
     '<small>CHOISIS TON HISTOIRE · ' + (selectedPackIndex + 1) + ' / ' + rows.length + '</small><h2>' + esc(selected.title) + '</h2><p class="device-hint">‹  › pour choisir · OK pour écouter</p>';
   if (coverUrl) document.querySelector("#selector-art").style.backgroundImage = 'url("' + coverUrl + '")';
+  if (!announce) return;
+  // Comme la boîte : le titre du pack est annoncé à voix haute à chaque changement.
+  const titleAudio = await getPackTitleAudio(selected);
+  if (!titleAudio || token !== selectorToken || pack) return;
+  const url = URL.createObjectURL(titleAudio);
+  objectUrls.push(url);
+  audio.onended = null;
+  audio.src = url;
+  audio.play().catch(() => {});
 }
 async function deleteSelectedPack() {
   const selected = availablePacks[selectedPackIndex];
@@ -92,7 +133,7 @@ async function deleteSelectedPack() {
 function movePackSelection(delta) {
   if (!availablePacks.length) return;
   selectedPackIndex = (selectedPackIndex + delta + availablePacks.length) % availablePacks.length;
-  renderPackSelector();
+  renderPackSelector(true);
 }
 function setImportStatus(message) {
   const status = document.querySelector("#status");
@@ -319,7 +360,13 @@ async function loadPack(id) {
     await immersivePromise;
     const cover = story.stageNodes.find(s => s.type === "cover");
     if (!cover) throw new Error("Écran de couverture introuvable.");
-    await showStage(cover.uuid);
+    // Comme la boîte : OK sur un pack ouvre directement son menu.
+    if (cover.okTransition?.actionNode && actionMap.has(cover.okTransition.actionNode)) {
+      currentStage = cover;
+      enterAction(cover.okTransition.actionNode, cover.okTransition.optionIndex || 0);
+    } else {
+      await showStage(cover.uuid);
+    }
   } catch (error) {
     console.error(error);
     await closePack();
@@ -349,10 +396,14 @@ async function showStage(uuid, promptAudio = null) {
   currentStage = stage;
   const player = document.querySelector("#player");
   player.classList.toggle("story-mode", stage.type === "story");
+  // Comme la boîte : OK et les flèches suivent les réglages écrits dans le pack (OK inactif pendant l'histoire).
+  const controls = stage.controlSettings || {};
+  document.querySelector("#ok").disabled = !(controls.ok ?? stage.type !== "story");
+  const image = stage.image || (stage.type === "story" ? storyImage(stage) : null);
   const view = document.querySelector("#view");
-  view.innerHTML = `${stage.image ? '<div class="art" id="art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>'}<small>${stage.type === "cover" ? "BIENVENUE" : stage.type === "story" ? "HISTOIRE EN COURS" : stage.type === "menu.questionstage" ? "CHOISIS TON HISTOIRE" : "SÉLECTION"}</small><h2>${esc(stage.name)}</h2>`;
-  if (stage.image) {
-    const url = await getAssetUrl(stage.image);
+  view.innerHTML = `${image ? '<div class="art" id="art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>'}<small>${stage.type === "cover" ? "BIENVENUE" : stage.type === "story" ? "HISTOIRE EN COURS" : stage.type === "menu.questionstage" ? "CHOISIS TON HISTOIRE" : "SÉLECTION"}</small><h2>${esc(stage.name)}</h2>`;
+  if (image) {
+    const url = await getAssetUrl(image);
     if (url && currentStage === stage) document.querySelector("#art").style.backgroundImage = `url("${url}")`;
   }
   audio.pause(); audio.removeAttribute("src"); audio.load(); audio.volume = getMaxVolume();
@@ -379,6 +430,12 @@ async function showStage(uuid, promptAudio = null) {
   }
   document.querySelector("#playing").textContent = stage.type === "story" ? "Lecture de l'histoire" : "";
   updatePlayButton();
+}
+// L'éditeur met l'image sur le titre : pendant l'histoire, on reprend l'image du titre choisi.
+function storyImage(story) {
+  const action = [...actionMap.values()].find(a => a.options?.includes(story.uuid));
+  if (!action) return null;
+  return [...stageMap.values()].find(s => s.okTransition?.actionNode === action.id && s.image)?.image || null;
 }
 function enterAction(id, optionIndex = 0) {
   let action = actionMap.get(id);
@@ -408,13 +465,24 @@ function moveSelection(delta) {
   showStage(currentAction.options[selectedIndex]);
 }
 function activate() {
+  if (document.querySelector("#ok").disabled) return;
   const transition = currentStage?.okTransition;
   if (!transition?.actionNode) { if (currentStage?.type === "story") goHome(); return; }
   enterAction(transition.actionNode, transition.optionIndex || 0);
 }
 async function goHome() {
   if (pack) await closePack();
-  await renderPackSelector();
+  await renderPackSelector(true);
+}
+// Comme la boîte : Maison remonte d'un cran (histoire → son menu, sous-menu → menu parent),
+// et revient au choix des packs depuis le menu principal.
+function pressHome() {
+  const transition = pack && currentStage?.homeTransition;
+  if (transition?.actionNode && actionMap.has(transition.actionNode)) {
+    enterAction(transition.actionNode, transition.optionIndex || 0);
+  } else {
+    goHome();
+  }
 }
 function updatePlayButton() {
   const button = document.querySelector("#play");
@@ -428,7 +496,7 @@ function bind() {
   document.querySelector("#left").addEventListener("click", () => { hideAddBanner(); if (pack) moveSelection(-1); else movePackSelection(-1); });
   document.querySelector("#right").addEventListener("click", () => { hideAddBanner(); if (pack) moveSelection(1); else movePackSelection(1); });
   document.querySelector("#ok").addEventListener("click", () => { hideAddBanner(); enableKeepAwake(); if (pack) activate(); else if (availablePacks[selectedPackIndex]) loadPack(availablePacks[selectedPackIndex].id); });
-  document.querySelector("#home").addEventListener("click", () => { hideAddBanner(); enableKeepAwake(); goHome(); });
+  document.querySelector("#home").addEventListener("click", () => { hideAddBanner(); enableKeepAwake(); pressHome(); });
   document.querySelector("#play").addEventListener("click", () => {
     hideAddBanner();
     if (audio.paused) { enableKeepAwake(); audio.play().catch(() => {}); }
@@ -450,7 +518,7 @@ function bind() {
     if (e.key === "ArrowLeft") { if (pack) moveSelection(-1); else movePackSelection(-1); }
     if (e.key === "ArrowRight") { if (pack) moveSelection(1); else movePackSelection(1); }
     if (e.key === "Enter" || e.key === " ") { if (pack) activate(); else if (availablePacks[selectedPackIndex]) loadPack(availablePacks[selectedPackIndex].id); }
-    if (e.key === "Escape") goHome();
+    if (e.key === "Escape") pressHome();
   });
 }
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; document.querySelector("#install").hidden = false; });
@@ -459,6 +527,11 @@ async function startApplication() {
     renderShell();
     window.__lecteurBootOk?.();
     bind();
+    initVeille(audio, () => {
+      keepAwakeWanted = false;
+      try { noSleep.disable(); } catch (_) {}
+      releaseWakeLock();
+    });
     try {
       db = await openDatabase();
       await renderPackSelector();
