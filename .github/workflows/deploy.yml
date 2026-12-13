@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 concurrency:
@@ -30,5 +31,18 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     steps:
+      # Si GitHub Pages publie aussi « depuis la branche », cette publication-là met en ligne
+      # le code non compilé. On attend qu'elle finisse pour publier la bonne version en dernier.
+      - name: Attendre la publication automatique depuis la branche
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 40); do
+            pending=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}&per_page=50" \
+              --jq '[.workflow_runs[] | select(.name == "pages build and deployment" and .status != "completed")] | length')
+            if [ "$pending" = "0" ]; then echo "Rien à attendre."; exit 0; fi
+            echo "Publication depuis la branche en cours, attente…"; sleep 10
+          done
+          echo "Délai dépassé, on publie quand même."
       - id: deployment
         uses: actions/deploy-pages@v4
