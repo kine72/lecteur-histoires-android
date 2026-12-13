@@ -24,6 +24,13 @@ Tests : `npx playwright install chromium` une fois, puis `npm test`. Ils importe
 Appui long de 3 secondes sur l'écran central : luminosité (voile d'assombrissement), volume maximal, ajout et suppression de packs, espace utilisé.
 Un pack réimporté (même identifiant, écrit par l'éditeur) remplace l'ancien au lieu de créer un doublon.
 
+## iPhone et iPad
+- Installer depuis Safari : Partager › « Sur l'écran d'accueil » (sinon iOS peut effacer les packs après 7 jours sans visite).
+- Importer un pack : le copier dans l'app Fichiers (AirDrop, câble via le Finder ou iTunes), puis « Ajouter une histoire ».
+- Le volume maximal passe par Web Audio, car Safari ignore le réglage de volume des pages. Le son joue même si l'iPhone est en mode silencieux (iOS 17 et plus).
+- Pour bloquer l'enfant dans l'appli et les boutons de volume : Accès guidé (Réglages › Accessibilité).
+- Testé avec le moteur de Safari (WebKit) en CI, pas sur un vrai iPhone.
+
 ## À valider
 - Tester les parcours sur plusieurs vrais ZIP issus de l'éditeur.
 - Vérifier les transitions et la reprise de lecture.

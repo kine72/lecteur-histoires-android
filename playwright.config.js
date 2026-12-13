@@ -1,4 +1,4 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "tests",
@@ -12,6 +12,14 @@ export default defineConfig({
       ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {})
     }
   },
+  projects: [
+    { name: "chromium", use: { browserName: "chromium" } },
+    // Moteur de Safari, avec l'écran et l'identité d'un iPhone (paysage). Pas de vrai iPhone ici.
+    ...(process.env.CHROME_PATH ? [] : [{
+      name: "iphone-webkit",
+      use: { ...devices["iPhone 13 landscape"], browserName: "webkit", launchOptions: {} }
+    }])
+  ],
   webServer: {
     command: "npm run build && npx vite preview --port 4173 --strictPort",
     url: "http://localhost:4173/lecteur-histoires-android/",

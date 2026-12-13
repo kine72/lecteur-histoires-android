@@ -6,6 +6,7 @@ import { registerSW } from "virtual:pwa-register";
 import "./style.css";
 import "./boite.css";
 import { initVeille } from "./veille.js";
+import { initIOS, setVolumeCap } from "./ios.js";
 
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
@@ -35,10 +36,21 @@ function openDatabase() {
 function dbRequest(mode, operation) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction("packs", mode);
-    operation(tx.objectStore("packs"));
+    const fail = () => reject(tx.error || new Error("La mémoire du navigateur a refusé l'enregistrement (navigation privée ?)."));
     tx.oncomplete = resolve;
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = fail;
+    tx.onabort = fail;
+    try { operation(tx.objectStore("packs")); } catch (error) { reject(error); }
   });
+}
+// Safari (iPhone) enregistre mal les Blob dans IndexedDB : on stocke des octets bruts.
+async function toStored(blob) {
+  return blob ? { data: await blob.arrayBuffer(), type: blob.type || "" } : null;
+}
+function toBlob(value) {
+  if (!value) return null;
+  if (value instanceof Blob) return value;
+  return value.data ? new Blob([value.data], { type: value.type || "" }) : null;
 }
 function listPacks() {
   return new Promise((resolve, reject) => {
@@ -60,10 +72,10 @@ function renderShell() {
 }
 // Son du titre du pack (couverture), mis en cache dans l'enregistrement après la première lecture.
 async function getPackTitleAudio(record) {
-  if (record.titleAudio instanceof Blob) return record.titleAudio;
+  if (record.titleAudio) return toBlob(record.titleAudio);
   try {
     let zip = null, files = null;
-    if (Array.isArray(record.files)) files = new Map(record.files.map(entry => [entry.path, entry.blob]));
+    if (Array.isArray(record.files)) files = new Map(record.files.map(entry => [entry.path, toBlob(entry.blob)]));
     else if (record.zip) zip = await JSZip.loadAsync(record.zip);
     else return null;
     const storyEntry = zip ? zip.file(/(^|\/)story\.json$/i)[0]
@@ -79,7 +91,7 @@ async function getPackTitleAudio(record) {
     } else {
       blob = [...files.entries()].find(([path]) => path.toLowerCase().endsWith(("assets/" + name).toLowerCase()))?.[1] || null;
     }
-    if (blob) { record.titleAudio = blob; dbRequest("readwrite", s => s.put(record)).catch(() => {}); }
+    if (blob) { record.titleAudio = await toStored(blob); dbRequest("readwrite", s => s.put(record)).catch(() => {}); }
     return blob;
   } catch (error) {
     console.warn("Son du titre du pack illisible", error);
@@ -107,7 +119,8 @@ async function renderPackSelector(announce = false) {
   document.querySelector("#right").disabled = false;
   document.querySelector("#ok").disabled = false;
   const selected = rows[selectedPackIndex];
-  const coverUrl = selected.cover instanceof Blob ? URL.createObjectURL(selected.cover) : null;
+  const coverBlob = toBlob(selected.cover);
+  const coverUrl = coverBlob ? URL.createObjectURL(coverBlob) : null;
   if (coverUrl) objectUrls.push(coverUrl);
   view.innerHTML = (coverUrl ? '<div class="art" id="selector-art"></div>' : '<div class="art art-empty" aria-hidden="true">✦</div>') +
     '<small>CHOISIS TON HISTOIRE · ' + (selectedPackIndex + 1) + ' / ' + rows.length + '</small><h2>' + esc(selected.title) + '</h2><p class="device-hint">‹  › pour choisir · OK pour écouter</p>';
@@ -273,8 +286,10 @@ async function importPack(file) {
       importedAt: new Date().toISOString(),
       archiveType,
       zip: zipData,
-      cover,
-      files: archiveType === "7z" ? files : null
+      cover: await toStored(cover),
+      files: archiveType === "7z"
+        ? await Promise.all(files.map(async entry => ({ path: entry.path, blob: await toStored(entry.blob) })))
+        : null
     };
     await dbRequest("readwrite", s => s.put(record));
     const persisted = await ensurePersistentStorage();
@@ -284,7 +299,7 @@ async function importPack(file) {
     await renderPackSelector();
   } catch (error) {
     console.error(error);
-    setImportStatus("Import impossible : " + (error.message || "archive invalide"));
+    setImportStatus("Import impossible : " + (error?.message || "archive invalide"));
   } finally {
     document.querySelector("#add-story")?.classList.remove("is-importing");
     document.querySelector("#progress-ring")?.classList.remove("indeterminate");
@@ -348,7 +363,7 @@ async function loadPack(id) {
     if (!record) throw new Error("Ce pack n'existe plus dans la bibliothèque.");
     let zip = null, files = new Map();
     if (Array.isArray(record.files)) {
-      files = new Map(record.files.map(entry => [entry.path, entry.blob]));
+      files = new Map(record.files.map(entry => [entry.path, toBlob(entry.blob)]));
     } else {
       zip = await JSZip.loadAsync(record.zip);
     }
@@ -372,7 +387,7 @@ async function loadPack(id) {
     console.error(error);
     await closePack();
     await renderPackSelector();
-    document.querySelector("#status").textContent = "Ouverture impossible : " + error.message;
+    document.querySelector("#status").textContent = "Ouverture impossible : " + (error?.message || error);
   }
 }
 async function getAssetUrl(name) {
@@ -536,6 +551,8 @@ async function startApplication() {
       artwork: document.querySelector("#art, #selector-art")?.style.backgroundImage.match(/url\("(.+)"\)/)?.[1]
     }));
     renderShell();
+    app.removeAttribute("style"); // styles du message de démarrage, sinon marges claires autour du lecteur
+    initIOS(audio, getMaxVolume);
     window.__lecteurBootOk?.();
     bind();
     initVeille(audio, () => {
@@ -551,12 +568,12 @@ async function startApplication() {
         getSelectedPack: () => (pack ? null : availablePacks[selectedPackIndex] || null),
         deleteSelectedPack,
         addPack: () => document.querySelector("#file").click(),
-        onVolumeChange: volume => { audio.volume = volume; }
+        onVolumeChange: volume => { audio.volume = volume; setVolumeCap(volume); }
       });
     } catch (error) {
       console.error("Initialisation de la bibliothèque impossible", error);
       const status = document.querySelector("#status");
-      if (status) status.textContent = "La bibliothèque locale est inaccessible : " + (error.message || error);
+      if (status) status.textContent = "La bibliothèque locale est inaccessible : " + (error?.message || error);
     }
     document.querySelector("#install").addEventListener("click", async () => {
       if (!installPrompt) return;
