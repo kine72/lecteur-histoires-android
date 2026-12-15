@@ -42,6 +42,25 @@ test("importe un pack de l'éditeur et navigue jusqu'à une histoire de sous-men
   expect(errors).toEqual([]);
 });
 
+test("lit un pack STUdio générique (écrans sans type, couverture squareOne)", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("./");
+  await page.setInputFiles("#file", fixture("pack-studio.zip"));
+  await expect(page.locator("#status")).toContainText("Pack STUdio");
+  await page.click("#ok");
+  await expect(title(page)).toHaveText("Histoire A");
+  await page.click("#right");
+  await page.click("#ok");
+  await expect(title(page)).toHaveText("Histoire C");
+  await page.click("#ok");
+  await expect(page.locator("#player")).toHaveClass(/story-mode/);
+  await expect(page.locator("#ok")).toBeDisabled();
+  await expect(page.locator("#player")).not.toHaveClass(/story-mode/, { timeout: 10000 });
+  await expect(title(page)).toHaveText("Histoire C");
+  expect(errors).toEqual([]);
+});
+
 test("refuse une archive qui n'est pas un pack", async ({ page }) => {
   await page.goto("./");
   await page.setInputFiles("#file", fixture("pas-un-pack.zip"));
