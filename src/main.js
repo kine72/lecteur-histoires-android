@@ -7,6 +7,7 @@ import "./style.css";
 import "./boite.css";
 import { initVeille } from "./veille.js";
 import { initIOS, setVolumeCap } from "./ios.js";
+import { normalizeStory } from "./story.js";
 
 const app = document.querySelector("#app");
 const DB_NAME = "lecteur-histoires";
@@ -81,7 +82,7 @@ async function getPackTitleAudio(record) {
     const storyEntry = zip ? zip.file(/(^|\/)story\.json$/i)[0]
       : [...files.entries()].find(([path]) => path.split("/").pop().toLowerCase() === "story.json")?.[1];
     if (!storyEntry) return null;
-    const story = JSON.parse(zip ? await storyEntry.async("text") : await storyEntry.text());
+    const story = normalizeStory(JSON.parse(zip ? await storyEntry.async("text") : await storyEntry.text()));
     const name = story.stageNodes?.find(stage => stage.type === "cover")?.audio;
     if (!name) return null;
     let blob = null;
@@ -268,7 +269,7 @@ async function importPack(file) {
       }
     }
 
-    const story = JSON.parse(storyText);
+    const story = normalizeStory(JSON.parse(storyText));
     if (!Array.isArray(story.stageNodes) || !Array.isArray(story.actionNodes)) {
       throw new Error("Structure de pack non reconnue après conversion.");
     }
@@ -369,7 +370,7 @@ async function loadPack(id) {
     }
     const storyEntry = zip ? zip.file(/(^|\/)story\.json$/i)[0] : [...files.entries()].find(([path]) => path.split("/").pop().toLowerCase() === "story.json")?.[1];
     if (!storyEntry) throw new Error("Le fichier story.json est introuvable.");
-    const story = JSON.parse(zip ? await storyEntry.async("text") : await storyEntry.text());
+    const story = normalizeStory(JSON.parse(zip ? await storyEntry.async("text") : await storyEntry.text()));
     pack = { record, zip, files, story };
     stageMap = new Map(story.stageNodes.map(s => [s.uuid, s]));
     actionMap = new Map(story.actionNodes.map(a => [a.id, a]));
